@@ -149,7 +149,7 @@ export function reconocer(hojas){
     const filaDato=h.filas.findIndex(f=>f&&norm(f[0])==="dato");
     if(filaDato>=0 && /tarjeta/.test(nh)){
       const nombres=h.filas[filaDato].slice(1); const valor=(re,ci)=>{ const f=h.filas.find(r=>r&&re.test(norm(r[0]))); return f?f[ci]:null; };
-      nombres.forEach((nm,i)=>{ if(!nm) return; const ci=i+1, saldo=num(valor(/^saldo|debes|deuda/,ci)), tasa=num(valor(/^tasa/,ci)), pago=num(valor(/pago mensual|pago planeado|cuota/,ci)), lim=valor(/fecha limite/,ci), cupo=num(valor(/^cupo/,ci));
+      nombres.forEach((nm,i)=>{ if(!nm || /^ejemplo/i.test(String(nm).trim())) return; const ci=i+1, saldo=num(valor(/^saldo|debes|deuda/,ci)), tasa=num(valor(/^tasa/,ci)), pago=num(valor(/pago mensual|pago planeado|cuota/,ci)), lim=valor(/fecha limite/,ci), cupo=num(valor(/^cupo/,ci));
         R.tarjetas.push({nombre:String(nm).trim(), deuda:isNaN(saldo)?0:Math.round(saldo), tasa:isNaN(tasa)?"":(tasa<1?Math.round(tasa*10000)/100:tasa), pago:isNaN(pago)?0:Math.round(pago), cupo:isNaN(cupo)?0:Math.round(cupo), dia:fecha(lim)?+fecha(lim).slice(8,10):(num(lim)>0&&num(lim)<32?num(lim):"")}); });
       continue;
     }
@@ -185,7 +185,7 @@ export function reconocer(hojas){
       if(!n) R.omitidas.push({hoja:h.nombre, por:"no encontré filas con valor"});
       continue;
     }
-    if(/tarjeta/.test(nh) && "desc" in c){ for(const f of t.filas){ if(!f) continue; const d=String(val(f,"desc")||"").trim(); if(!d) continue;
+    if(/tarjeta/.test(nh) && "desc" in c){ for(const f of t.filas){ if(!f) continue; const d=String(val(f,"desc")||"").trim(); if(!d || /^ejemplo/i.test(d)) continue;
         const tasa=num(val(f,"tasa")); R.tarjetas.push({nombre:d, deuda:Math.round(num(val(f,"deuda"))||0), tasa:isNaN(tasa)?"":(tasa<1?Math.round(tasa*10000)/100:tasa), pago:0, cupo:Math.round(num(val(f,"cupo"))||0), dia:num(val(f,"dia"))>0?Math.round(num(val(f,"dia"))):"", cuotas:Math.round(num(val(f,"cuotas"))||0)}); }
       continue; }
     R.omitidas.push({hoja:h.nombre, por:/plan|proyeccion|sueldo/.test(nh)?"es una proyección o un cálculo, no datos para guardar":"no sé qué tipo de datos tiene"});
