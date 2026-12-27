@@ -65,9 +65,9 @@ function pintar(){
       <h2 class="lock-t">${c.titulo||"Ingresa tu clave"}</h2>
       <p class="lock-s" aria-live="polite">${c.sub||""}</p>
       <div class="pdots" aria-hidden="true">${Array.from({length:len},(_,i)=>`<span class="${i<a.code.length?"on":""}"></span>`).join("")}</div>
-      <div class="pgrid">
+      <div class="pgrid" role="group" aria-label="Teclado numérico" data-un-control>
         ${teclas}
-        <button type="button" class="pk txt" data-k="izq">${c.olvide?"¿La olvidaste?":""}</button>
+        ${c.olvide?`<button type="button" class="pk txt" data-k="izq">¿La olvidaste?</button>`:`<span class="pk txt" aria-hidden="true"></span>`}
         <button type="button" class="pk" data-k="0" aria-label="0"><span class="pkn">0</span><span class="pkl">&nbsp;</span></button>
         <button type="button" class="pk txt" data-k="der" aria-label="${a.code.length?"Borrar":"Cancelar"}">${a.code.length?"Borrar":(c.cancelable?"Cancelar":"")}</button>
       </div>

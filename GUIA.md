@@ -1,4 +1,4 @@
-# Cómo publicar "Mi presupuesto diario" gratis
+# Cómo publicar Pecuniae Ratio gratis
 
 Vas a usar dos servicios gratuitos:
 
@@ -7,7 +7,7 @@ Vas a usar dos servicios gratuitos:
 
 No necesitas tarjeta de crédito ni instalar programas. Hazlo desde un computador; toma más o menos una hora la primera vez.
 
-Antes de empezar, **descomprime el archivo .zip**. Debes ver estos archivos: `index.html`, `app.js`, `engine.js`, `ahorros.js`, `prestamos.js`, `clave.js`, `frase.js`, `instalar.js`, `favicon.ico`, `firebase-config.js`, `sw.js`, `manifest.webmanifest`, `firestore.rules`, esta guía y una carpeta `icons`.
+Antes de empezar, **descomprime el archivo .zip**. Debes ver estos archivos: `index.html`, `estilo.css`, `paletas.js`, `app.js`, `iconos.js`, `ilustraciones.js`, `engine.js`, `ahorros.js`, `prestamos.js`, `clave.js`, `frase.js`, `instalar.js`, `favicon.ico`, `sw.js`, `manifest.webmanifest`, `firestore.rules`, esta guía y dos carpetas: `icons` y `fonts`. El archivo `firebase-config.js` no viene en el zip: usa el que ya tienes en GitHub (o créalo en el Paso 6).
 
 > **¿Ya habías publicado la versión anterior?** Ve directo a la sección *Actualizar a una versión nueva* al final.
 
@@ -57,7 +57,7 @@ Estas reglas hacen que cada persona solo pueda ver y modificar sus propios datos
 4. Elige **Public** (en la cuenta gratis, las páginas solo funcionan con repositorios públicos; lo que queda público es el código de la app, **no** los datos de las personas, que están en Firebase).
 5. Toca **Create repository**.
 6. En la página que aparece, toca el enlace **uploading an existing file**.
-7. Arrastra **todos los archivos y la carpeta `icons`** (lo que está dentro de la carpeta que descomprimiste, no la carpeta completa) al recuadro.
+7. Arrastra **todos los archivos y las carpetas `icons` y `fonts`** (lo que está dentro de la carpeta que descomprimiste, no la carpeta completa) al recuadro.
 8. Espera a que suban y toca **Commit changes**.
 
 ## Paso 6. Pegar tu configuración de Firebase
@@ -132,11 +132,11 @@ Estos límites los fija Google y GitHub y pueden cambiar con el tiempo. En **Fir
 
 - Desde la app, nadie puede ver los datos de otra persona.
 - Tú, como dueño del proyecto, **sí podrías** verlos en la consola de Firebase (Firestore Database → Datos). Sé transparente con tus usuarios y no entres a revisarlos.
-- En Colombia, la Ley 1581 de 2012 protege los datos personales. Si vas a compartir la app con muchas personas, conviene publicar un aviso corto de privacidad que diga qué datos se guardan (nombre y correo de Google y la información financiera que cada quien escribe), para qué se usan y que cada persona puede borrarlos (en la app: tu foto → **Borrar todos mis datos**).
+- En Colombia, la Ley 1581 de 2012 protege los datos personales. Si vas a compartir la app con muchas personas, conviene publicar un aviso corto de privacidad que diga qué datos se guardan (nombre y correo de Google y la información financiera que cada quien escribe), para qué se usan y que cada persona puede borrarlos (en la app: Ajustes → Tus datos → **Borrar todos mis datos**).
 
 ## Actualizar a una versión nueva
 
-1. En tu repositorio de GitHub toca **Add file → Upload files** y arrastra los archivos nuevos (todos menos `firebase-config.js`, para no perder tu configuración). GitHub reemplaza los que tienen el mismo nombre. Toca **Commit changes**.
+1. En tu repositorio de GitHub toca **Add file → Upload files** y arrastra los archivos nuevos y las carpetas `icons` y `fonts` (el zip no trae `firebase-config.js`, así que tu configuración no se toca). GitHub reemplaza los que tienen el mismo nombre. Toca **Commit changes**. Las carpetas se suben mejor desde un computador: arrástralas completas al recuadro.
 2. Si la versión nueva trae un `firestore.rules` distinto, pégalo otra vez en Firebase → Firestore Database → Reglas → **Publicar** (Paso 3). Las reglas no cambian desde la versión con tarjetas y créditos.
 3. Espera un par de minutos, cierra la app y ábrela de nuevo.
 
@@ -205,7 +205,12 @@ Estos límites los fija Google y GitHub y pueden cambiar con el tiempo. En **Fir
 
 | Archivo | Para qué sirve |
 |---|---|
-| `index.html` | La página y su diseño. |
+| `index.html` | La página. |
+| `estilo.css` | El diseño: colores, letras, espacios y movimientos. |
+| `paletas.js` | Las seis paletas de colores (todas con buen contraste) y el modo claro u oscuro. Se carga antes de pintar para que no parpadee. |
+| `iconos.js` | Los íconos propios de la app, todos con el mismo trazo. |
+| `ilustraciones.js` | Los dibujos de las pantallas vacías (tablilla, ánfora, miliario, balanza, laurel, pergamino). |
+| `fonts/` | Las letras Cardo (títulos y cifras grandes) y Source Sans 3 (texto), guardadas en la app para que funcionen sin internet. Licencia OFL incluida. |
 | `app.js` | Pantallas y guardado. |
 | `engine.js` | Los cálculos de tarjetas y créditos (cuotas, intereses, pago mínimo, lo que debes). |
 | `ahorros.js` | Los cálculos de ahorros, CDT y metas. |
@@ -216,4 +221,18 @@ Estos límites los fija Google y GitHub y pueden cambiar con el tiempo. En **Fir
 | `firebase-config.js` | La conexión con tu proyecto de Firebase (lo único que debes editar). |
 | `firestore.rules` | Las reglas de seguridad que pegas en Firebase (no hace falta subirlo a GitHub, pero no estorba). |
 | `sw.js` | Permite que la app abra sin internet y se instale. |
-| `manifest.webmanifest` e `icons/` | Nombre, colores, íconos y logo de la app (`icons/logo.svg` es la hormiga con la moneda). |
+| `manifest.webmanifest` e `icons/` | Nombre, colores, íconos, atajos y capturas de la app. `icons/logo.svg` es la moneda con la balanza. |
+
+
+## Empaquetar para Android (más adelante)
+
+La app ya cumple lo que pide Android para una PWA: manifiesto completo, íconos normales, *maskable* y monocromo, atajos, capturas y funciona sin internet. Para publicarla en Google Play se envuelve como **Trusted Web Activity (TWA)**: un “cascarón” Android que abre tu página a pantalla completa con Chrome. Así el inicio de sesión con Google sigue funcionando igual.
+
+1. **Herramienta:** PWABuilder (pwabuilder.com, sin instalar nada) o Bubblewrap (`npm i -g @bubblewrap/cli`, necesita Node y Java). Las dos leen tu `manifest.webmanifest`.
+2. **Nombre del paquete:** por ejemplo `io.github.jhonjeff07.pecuniae`. No se puede cambiar después de publicar.
+3. **Llave de firma:** la herramienta crea un archivo `.keystore`. Guárdalo con su clave en un lugar seguro: sin él no puedes actualizar la app.
+4. **Digital Asset Links:** Android verifica que la página es tuya con el archivo `/.well-known/assetlinks.json` en la **raíz del dominio**. En GitHub Pages tu app vive en `jhonjeff07.github.io/pecuniae-ratio/`, así que el archivo debe ir en `jhonjeff07.github.io/.well-known/assetlinks.json`: eso exige un repositorio aparte llamado `Jhonjeff07.github.io`, con un `_config.yml` que diga `include: [.well-known]`. Sin esto la app abre con una barra de dirección arriba. (Otra opción: un dominio propio.)
+5. **Huella SHA-256:** en `assetlinks.json` van la huella de tu llave y la de Google Play App Signing (está en Play Console → Integridad de la app).
+6. **Firebase:** no hay que cambiar nada para la TWA, porque es el mismo dominio.
+7. **Google Play:** cuenta de desarrollador con pago único de 25 dólares. Si la cuenta es personal y nueva, antes de publicar debes hacer una prueba cerrada con al menos 12 personas durante 14 días seguidos.
+8. **Ficha de la tienda:** ícono de 512 px (`icons/icon-512.png`), imagen destacada de 1024×500, capturas del celular y el enlace a tu aviso de privacidad.
