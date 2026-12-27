@@ -32,7 +32,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v21";
+const VERSION_APP = "v22";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -309,7 +309,8 @@ function render(){
   if(!views[S.tab]) S.tab="hoy";
   renderMonthSel(); pintarNav();
   const m = M(), c = calc(m);
-  $("#app").innerHTML = (S.tab==="hoy" ? bannerUnico() : "") + bannerOcultar(S.tab) + views[S.tab](m,c);
+  const appEl=$("#app"); appEl.classList.toggle("vista-hoy", S.tab==="hoy");
+  appEl.innerHTML = (S.tab==="hoy" ? bannerUnico() : "") + bannerOcultar(S.tab) + views[S.tab](m,c);
   renderModal();
 }
 function pintarNav(){ const b=$("#bnav"), s=$("#subnav"); if(b) b.innerHTML=bnavHTML(); if(s) s.innerHTML=subnavHTML(); }
@@ -385,19 +386,19 @@ function vHoy(m,c){
     ${vacio("rollo","Para saber cuánto puedes gastar, cuéntame qué te entra y qué pagas.",`<button class="btn primary" data-act="gAbrir">${ic("guia")} Armar mi presupuesto</button>`)}`;
   const e=egresosDe(c), quedaMes=c.ingresos-e.total-c.aportes;
   const movs=[...m.movs].sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||""));
-  return `<section class="hero" aria-label="Hoy">${hero}${alertaHoy(m,c)}</section>
+  return `<div class="hoy-grid"><div class="hoy-a"><section class="hero" aria-label="Hoy">${hero}${alertaHoy(m,c)}</section>
     ${m.mes===thisMonth()?`<button class="btn primary anotar-b" data-act="anotar">${ic("sumar")} Anotar gasto o ingreso</button>`:""}
     <div class="libro" role="group" aria-label="Resumen del mes">
       <div class="lib-f"><span>Entra</span><b class="num c-ingreso">${money(c.ingresos)}</b></div>
       <div class="lib-f"><span>Sale</span><b class="num">${money(e.total)}</b></div>
       <div class="lib-f"><span>${quedaMes>=0?"Queda":"Falta"}</span><b class="num ${quedaMes<0?"c-gasto":""}">${money(Math.abs(quedaMes))}</b></div>
-    </div>
+    </div></div><div class="hoy-b">
     ${vPagos(m,c)}
     <section class="panel">
       <div class="listhead"><h2>Movimientos</h2></div>
-      ${movList(m,movs.slice(0,4))}
-      ${movs.length?`<button class="btn ghost small vertodos" data-act="verTodosMovs">${movs.length>4?`Ver los ${movs.length}`:"Ver y editar"}</button>`:""}
-    </section>`;
+      ${movList(m,movs.slice(0,3))}
+      ${movs.length?`<button class="btn ghost small vertodos" data-act="verTodosMovs">${movs.length>3?`Ver los ${movs.length}`:"Ver y editar"}</button>`:""}
+    </section></div></div>`;
 }
 // ---------- Pagos del mes: deslizar para marcar pagado ----------
 function itemsPago(m,c){
@@ -443,8 +444,8 @@ function vPagos(m,c){
         <b class="num pg-v">${money(o.pagado?o.monto:(o.falta!=null?o.falta:o.monto))}</b>
         <button class="pg-btn" data-act="${o.pagado?"pgDeshacer":"pgPagar"}" data-v="${o.key}" aria-label="${o.pagado?"Volver a pendiente":(o.tipo==="cobro"?"Marcar como cobrado":"Marcar como pagado")}: ${esc(o.nombre)}">${ic(o.pagado?"deshacer":"check")}</button>
       </div></div>`;
-  const N=3, ver = S.verTodosPagos ? pend : pend.slice(0,N);
-  let deslizo=false; try{ deslizo=!!localStorage.getItem("pr:deslizoPago"); }catch(_){}
+  const N=2, ver = S.verTodosPagos ? pend : pend.slice(0,N);
+  let deslizo=false; try{ deslizo=!!localStorage.getItem("pr:deslizoPago") || !matchMedia("(pointer: coarse) and (max-width: 1023px)").matches; }catch(_){}
   return `<section class="panel pagos" aria-label="Por pagar este mes">
     <div class="listhead"><h2>Por pagar</h2><b class="num ${totPend>0.5?"c-gasto":"c-ingreso"}">${money(totPend)}</b></div>
     ${pend.length?`<p class="subtle" style="margin:-4px 0 10px">Disponible: <b class="num">${money(disp)}</b>.${deslizo?"":" Desliza a la izquierda al pagar."}</p>
