@@ -10,6 +10,7 @@ import { prestamoEstado, venceEnMes, iso2t, addMonthsISO } from "./prestamos.js"
 import { mIdx, idxKey, daysIn, FREQ, factor, tasaMes, cardState, creditState, consejos, ordenPago, CLASES_ROTATIVAS, TIPOS_CUOTAS, cuotaNeta, tasaDesdeCuota } from "./engine.js";
 import { ic, icCat, IC_CAT, ponerSprite } from "./iconos.js";
 import { vacio } from "./ilustraciones.js";
+import { leerArchivo, reconocer, escribirXLSX, norm } from "./importar.js";
 
 // ---------- Utilidades ----------
 const $ = s => document.querySelector(s);
@@ -32,7 +33,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v22";
+const VERSION_APP = "v23";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -1203,7 +1204,8 @@ const AYUDA = [
  {id:"colores", t:"Colores y modo oscuro", h:`<p>En Ajustes cambias el modo oscuro y la paleta de colores. La app recuerda lo que elijas en este dispositivo.</p>`},
  {id:"clave", t:"Clave de acceso", h:`<p>Es opcional. En Ajustes, Recordatorios y seguridad, toca <b>Clave de acceso</b> y elige 4 o 6 números.</p><ul><li>Te la pido al abrir la app y si la dejas más de ${MIN_FUERA} minutos sin usar.</li><li>¿La olvidaste? Confirma con tu cuenta de Google y crea otra. Tus datos no se tocan.</li></ul><p>No se guarda tal cual: solo un código cifrado.</p>`},
  {id:"instalar", t:"Tener la app como ícono", h:`<p>En Ajustes, Recordatorios y seguridad, toca <b>Instalar en mi celular</b>: te muestro el paso a paso de tu navegador. Entras con la misma cuenta de Google.</p>`},
- {id:"copia", t:"Copia de seguridad", h:`<p>Tus datos ya están en tu cuenta. La copia es por si borras algo sin querer: Ajustes, Tus datos, <b>Descargar copia</b>. Para volver a ella, <b>Restaurar una copia</b>.</p><p>La tabla para Excel sirve para ver tus números, no para restaurar.</p>`},
+ {id:"copia", t:"Copia de seguridad", h:`<p>Tus datos ya están en tu cuenta. La copia es por si borras algo sin querer: Ajustes, Tus datos, <b>Descargar copia</b>. Para volver a ella, toca <b>Importar datos</b> y elige ese archivo.</p>`},
+ {id:"importar", t:"Importar y exportar con Excel", h:`<p>En Ajustes, Tus datos:</p><ul><li><b>Exportar a Excel</b> descarga tus movimientos, ingresos y gastos fijos, tarjetas y el resumen de cada mes.</li><li><b>Importar datos</b> lee un Excel (.xlsx) o un CSV. Busco tablas con encabezados como <b>Fecha, Descripción, Valor</b> (movimientos), <b>Nombre, Valor, Cada cuánto</b> o <b>Pago, Vence, Valor</b> (fijos) y tarjetas con <b>Saldo y Tasa</b>.</li></ul><p>Antes de guardar te muestro qué encontré. Lo que ya tienes se omite, y no se borra nada. Si no sabes cómo armar el archivo, descarga la plantilla desde la misma hoja.</p>`},
  {id:"glosario", t:"Palabras que pueden confundir", h:`<dl class="glos"><dt>Tasa E.A.</dt><dd>Efectiva anual: cuánto cobran o pagan en un año.</dd><dt>Tasa M.V.</dt><dd>Mes vencido: cuánto cobran cada mes. 2% M.V. es mucho más que 2% E.A.</dd><dt>Cuota</dt><dd>Cada pago en que divides una deuda.</dd><dt>Pago mínimo</dt><dd>Lo menos que pagas en el mes para no quedar atrasado.</dd><dt>Capital</dt><dd>La plata que te prestaron, sin intereses.</dd><dt>Cupo</dt><dd>Lo máximo que puedes deber en una tarjeta.</dd><dt>Cuota de manejo</dt><dd>Lo que cobra el banco cada mes por la tarjeta.</dd><dt>Abono a capital</dt><dd>Pago extra que baja directo lo que debes.</dd><dt>Retención en la fuente</dt><dd>Lo que se descuenta de las ganancias de un CDT (suele ser 4%).</dd></dl>`},
  {id:"privacidad", t:"Privacidad y tus datos", h:`<p>Entras con Google y nadie más que use la app ve tu información. En Ajustes, Tus datos puedes descargar una copia o borrar todo.</p><p><button class="btn small" data-act="privacidad">Leer el aviso completo</button></p>`},
 ];
@@ -1249,10 +1251,9 @@ function dlgRecordatorios(){
     ${estaInstalada()?"":`<button class="aj-f" data-act="instalar">${ic("instalar")}<span>Instalar en mi celular<small>Ábrela con un toque, sin escribir el enlace</small></span></button>`}`;
 }
 function dlgDatos(){
-  return `<button class="aj-f" data-act="copiaDescargar">${ic("copia")}<span>Descargar copia de seguridad<small>${S.perfil.ultimaCopia?`La última: ${fechaCorta(S.perfil.ultimaCopia)}`:"Guárdala en tu Drive o correo"}</small></span></button>
-    <button class="aj-f" data-act="copiaElegir">${ic("restaurar")}<span>Restaurar una copia</span></button>
-    <input type="file" id="copiaFile" accept=".json,application/json" hidden>
-    <button class="aj-f" data-act="export">${ic("tabla")}<span>Tabla para Excel<small>Archivo CSV con todos tus meses</small></span></button>
+  return `<button class="aj-f" data-act="exportXlsx">${ic("tabla")}<span>Exportar a Excel<small>Tus movimientos, fijos, tarjetas y meses</small></span></button>
+    <button class="aj-f" data-act="importar">${ic("restaurar")}<span>Importar datos<small>Desde Excel, CSV o una copia de la app</small></span></button>
+    <button class="aj-f" data-act="copiaDescargar">${ic("copia")}<span>Descargar copia de seguridad<small>${S.perfil.ultimaCopia?`La última: ${fechaCorta(S.perfil.ultimaCopia)}`:"Guárdala en tu Drive o correo"}</small></span></button>
     <button class="aj-f" data-act="privacidad">${ic("privacidad")}<span>Aviso de privacidad</span></button>
     <button class="aj-f" data-act="logout">${ic("salir")}<span>Cerrar sesión</span></button>
     <button class="aj-f peligro" data-act="delAll">${ic("borrar")}<span>${S.confirmAll?"Toca otra vez: se borra todo":"Borrar todos mis datos"}<small>No se puede deshacer</small></span></button>`;
@@ -1302,10 +1303,10 @@ function renderModal(){
   if(S.help){ renderHelpSheet(el,quieto); return; }
   const d=S.dlg, m=S.cur?M():null;
   const titulo={anotar:"Anotar",dedonde:"¿De dónde sale?",movs:m?`Movimientos de ${MESES[+m.mes.slice(5)-1]}`:"Movimientos",mes:"Elige el mes",apariencia:"Colores",presupuesto:"Presupuesto",
-    recordatorios:"Recordatorios y seguridad",datos:"Tus datos",ayudas:"Ayuda",instalar:"Instalar en el celular",novedades:"Novedades",clave:"Clave de acceso",
+    recordatorios:"Recordatorios y seguridad",datos:"Tus datos",importar:"Importar datos",ayudas:"Ayuda",instalar:"Instalar en el celular",novedades:"Novedades",clave:"Clave de acceso",
     privAcepta:"Antes de seguir: tu privacidad",privacidad:"Aviso de privacidad",restaurar:"Restaurar una copia",calendario:"Agregar a mi calendario"}[k]||"";
   const cuerpo={anotar:()=>dimelo(M()),dedonde:()=>{ const mm=M(); return deDondeSale(mm,calc(mm)); },movs:dlgMovs,mes:dlgMes,apariencia:dlgApariencia,presupuesto:dlgPresupuesto,recordatorios:dlgRecordatorios,
-    datos:dlgDatos,ayudas:dlgAyudas,instalar:dlgInstalar,novedades:dlgNovedades,clave:dlgClave,privAcepta:dlgPrivAcepta,privacidad:()=>PRIVACIDAD_HTML,restaurar:dlgRestaurar,calendario:dlgCalendario}[k];
+    datos:dlgDatos,importar:dlgImportar,ayudas:dlgAyudas,instalar:dlgInstalar,novedades:dlgNovedades,clave:dlgClave,privAcepta:dlgPrivAcepta,privacidad:()=>PRIVACIDAD_HTML,restaurar:dlgRestaurar,calendario:dlgCalendario}[k];
   el.innerHTML = `<div class="modal ${quieto?"quieto":""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${titulo}">
     <div class="sheet-h"><h2>${titulo}</h2>${k==="privAcepta"?"":`<button class="icon-btn" data-act="helpClose" aria-label="Cerrar">${ic("cerrar")}</button>`}</div>
     <div class="sheet-b">${cuerpo?cuerpo(d):""}</div></div></div>`;
@@ -1418,6 +1419,91 @@ function descargarArchivo(nombre, contenido, tipo){
   const blob=new Blob([contenido],{type:tipo}); const a=document.createElement("a");
   a.href=URL.createObjectURL(blob); a.download=nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
+// ---------- Importar y exportar (Excel, CSV, copia) ----------
+function descargarArchivoBlob(nombre, blob){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
+const FREQ_L = f => f==="unico" ? "Una sola vez" : (FREQ[f]||FREQ.mensual).l;
+function hojasExport(plantilla){
+  const mk=S.months[thisMonth()]?thisMonth():S.cur, m=S.months[mk];
+  const movs=[], ks=Object.keys(S.months).sort();
+  const tnom = id => { const t=S.perfil.tarjetas.find(x=>x.id===id); return t?(t.nombre||"Tarjeta"):"efectivo"; };
+  if(plantilla) movs.push(["2027-01-05","gasto","Ejemplo: almuerzo (borra esta fila)","Comida",15000,"efectivo"],["2027-01-06","ingreso","Ejemplo: Didi del día","Trabajo extra",80000,""]);
+  else ks.forEach(k=>S.months[k].movs.slice().sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||"")).forEach(x=>movs.push([x.fecha||"",x.tipo,x.desc||"",x.cat||"",Math.round(+x.monto||0),x.tipo==="ingreso"?"":tnom(x.medio)])));
+  const ing = plantilla ? [["Ejemplo: sueldo",2000000,"Mensual","fijo"]] : m.ingresos.map(x=>[x.nombre||"",Math.round(+x.monto||0),FREQ_L(x.frec),x.tipo||"fijo"]);
+  const gas = plantilla ? [["Ejemplo: arriendo",520000,"Mensual","Vivienda",5]] : m.gastos.map(x=>[x.nombre||"",Math.round(+x.monto||0),FREQ_L(x.frec),x.cat||"",+x.dia||""]);
+  const c=calc(m);
+  const tar = plantilla ? [["Ejemplo: Davivienda",1200000,28.32,3000000,15]] : S.perfil.tarjetas.map((t,i)=>[t.nombre||"",Math.round(c.tc[i]?c.tc[i].deuda:0),t.tasa===""?"":+t.tasa,+t.cupo||"",+t.diaPago||""]);
+  const H=[{nombre:"Movimientos",anchos:[12,10,34,16,14,14],filas:[["Fecha","Tipo","Descripción","Categoría","Valor","Pagado con"],...movs]},
+    {nombre:"Ingresos fijos",anchos:[28,14,14,12],filas:[["Nombre","Valor","Cada cuánto","Tipo"],...ing]},
+    {nombre:"Gastos fijos",anchos:[28,14,14,16,14],filas:[["Nombre","Valor","Cada cuánto","Categoría","Día de cobro"],...gas]},
+    {nombre:"Tarjetas",anchos:[24,14,14,14,12],filas:[["Nombre","Debes hoy","Tasa E.A. %","Cupo","Día de pago"],...tar]}];
+  if(!plantilla) H.push({nombre:"Resumen por mes",anchos:[16,14,14,14,14,14,14,14],filas:[["Mes","Entra","Compromisos","Gasto del día","Hormiga","Te sobró","Ahorrado","Deuda total"],...ks.map(k=>{ const x=calc(S.months[k]); return [cap(monthName(k)),...[x.ingresos,x.compromisos,x.gastado,x.hormiga,x.ahorroReal,x.ahorroTotal,x.deudaTotal].map(v=>Math.round(v))]; })]});
+  return H;
+}
+const parecido = (a,b) => { a=norm(a); b=norm(b); return !!a && !!b && (a===b || (a.length>=4 && b.includes(a)) || (b.length>=4 && a.includes(b))); };
+async function prepararImportacion(file){
+  let r; try{ r=await leerArchivo(file); }catch(e){ console.error(e); toast(`No pude leer ese archivo: ${e.message||"formato desconocido"}.`); return; }
+  if(r.tipo==="json"){ S.dlg=null; renderModal(); leerCopiaTexto(r.texto); return; }
+  const R=reconocer(r.hojas), mk=thisMonth(), mm=S.months[mk]||{ingresos:[],gastos:[],movs:[]};
+  R.movs.forEach(x=>{ const md=S.months[x.fecha.slice(0,7)]; x.dup=!!md && md.movs.some(y=>y.fecha===x.fecha && Math.round(+y.monto)===x.monto && norm(y.desc)===norm(x.desc)); });
+  R.ingresos.forEach(x=>{ x.dup=mm.ingresos.some(y=>parecido(y.nombre,x.nombre)); });
+  R.gastos.forEach(x=>{ x.dup=mm.gastos.some(y=>parecido(y.nombre,x.nombre)); });
+  R.tarjetas.forEach(x=>{ x.dup=S.perfil.tarjetas.some(y=>parecido(y.nombre,x.nombre)); });
+  const n=g=>R[g].filter(x=>!x.dup&&!x.nota).length;
+  S.imp={nombre:file.name, R, sel:{movs:n("movs")>0, ingresos:n("ingresos")>0, gastos:n("gastos")>0, tarjetas:n("tarjetas")>0}};
+  renderModal();
+}
+function dlgImportar(){
+  if(!S.imp) return `<p class="hint">Acepto <b>Excel (.xlsx)</b> o <b>CSV</b>. Busco tablas con encabezados como <b>Fecha, Descripción, Valor</b> (movimientos), <b>Nombre, Valor, Cada cuánto</b> (ingresos o gastos fijos) y tarjetas con <b>Saldo y Tasa</b>. También restauro una copia de la app (.json).</p>
+    <input type="file" id="impFile" accept=".xlsx,.csv,.json,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json" hidden>
+    <div class="acciones"><button class="btn primary big" data-act="importarElegir">${ic("restaurar")} Elegir archivo</button></div>
+    <p class="subtle" style="margin-top:14px">¿No sabes cómo organizarlo? Descarga la plantilla, llénala y súbela.</p>
+    <div class="acciones"><button class="btn" data-act="plantillaXlsx">${ic("tabla")} Descargar plantilla</button></div>`;
+  const {R,sel,nombre}=S.imp;
+  const G=[["movs","movimiento","movimientos",x=>`${fechaMini(x.fecha)}, ${esc(x.desc)}: ${x.tipo==="ingreso"?"+":"−"}${money(x.monto)}`],
+    ["ingresos","ingreso fijo","ingresos fijos",x=>`${esc(x.nombre)}: ${money(x.monto)} ${FREQ_TXT(x.frec)}`],
+    ["gastos","gasto fijo","gastos fijos",x=>`${esc(x.nombre)}: ${money(x.monto)} ${x.frec==="unico"?"una vez":FREQ_TXT(x.frec)}${x.dia?`, el ${x.dia}`:""}`],
+    ["tarjetas","tarjeta","tarjetas",x=>`${esc(x.nombre)}: debes ${money(x.deuda)}${x.tasa!==""?`, ${String(x.tasa).replace(".",",")}% E.A.`:""}`]];
+  const bloques=G.filter(([g])=>R[g].length).map(([g,s,p,fmt])=>{ const nuevos=R[g].filter(x=>!x.dup&&!x.nota);
+    if(!nuevos.length) return `<div class="imp-g subtle">${ic("check")} Los ${R[g].length===1?s:p} de este archivo ya están en la app.</div>`;
+    return `<div class="imp-g"><label class="gcheck"><input type="checkbox" data-imp="${g}" ${sel[g]?"checked":""} ${nuevos.length?"":"disabled"}> <b>${nuevos.length} ${nuevos.length===1?s:p}</b>${R[g].length>nuevos.length?` <span class="subtle">(${R[g].length-nuevos.length} se omiten)</span>`:""}</label>
+      <ul class="imp-l">${R[g].slice(0,8).map(x=>`<li class="${x.dup||x.nota?"omit":""}">${fmt(x)}${x.dup?` <small>ya lo tienes</small>`:x.nota?` <small>${x.nota}</small>`:""}</li>`).join("")}${R[g].length>8?`<li class="subtle">y ${R[g].length-8} más</li>`:""}</ul></div>`; }).join("");
+  const omit=R.omitidas.length?`<details class="mas"><summary>Hojas que no importo <small>${R.omitidas.length}</small></summary><ul class="imp-l">${R.omitidas.map(o=>`<li><b>${esc(o.hoja)}</b>: ${o.por}.</li>`).join("")}</ul></details>`:"";
+  const hay=G.some(([g])=>R[g].some(x=>!x.dup&&!x.nota));
+  return `<p class="subtle" style="margin-bottom:8px">De <b>${esc(nombre)}</b> encontré:</p>
+    ${bloques||`<p class="hint">No encontré datos nuevos para importar.</p>`}
+    ${omit}
+    <p class="subtle" style="margin-top:10px">Se agrega a lo que ya tienes; no se borra nada.</p>
+    <input type="file" id="impFile" accept=".xlsx,.csv,.json,.txt" hidden>
+    <div class="acciones">${hay?`<button class="btn primary" data-act="importarOk">${ic("check")} Importar</button>`:""}<button class="btn" data-act="importarElegir">Elegir otro</button></div>`;
+}
+function crearMesPara(k){
+  if(S.months[k]) return S.months[k];
+  const prev=Object.keys(S.months).filter(x=>x<k).sort().pop(), n=blankMonth(k);
+  if(prev){ const s=S.months[prev]; n.metaAhorroPct=s.metaAhorroPct; n.ingresos=s.ingresos.filter(x=>x.frec!=="unico").map(x=>({...x})); n.gastos=s.gastos.filter(x=>x.frec!=="unico").map(x=>({...x})); }
+  S.months[k]=n; save(k); return n;
+}
+function aplicarImportacion(){
+  const {R,sel}=S.imp, mk=thisMonth(), hechos=[]; const nuevo=g=>sel[g]?R[g].filter(x=>!x.dup&&!x.nota):[];
+  const tarjPorNombre = n => { const t=S.perfil.tarjetas.find(y=>n && parecido(y.nombre,n)); return t?t.id:"efectivo"; };
+  const ms=nuevo("movs");
+  ms.forEach(x=>{ const k=x.fecha.slice(0,7), md=crearMesPara(k);
+    const cat = x.tipo==="ingreso" ? (CAT_ING.includes(x.cat)?x.cat:"Otro") : x.tipo==="hormiga" ? (CAT_HORMIGA.includes(x.cat)?x.cat:"Otro") : (CAT_MOV.includes(x.cat)?x.cat:(CAT_MOV.find(c=>norm(c)===norm(x.cat))||"Otros"));
+    md.movs.push({id:uid(),fecha:x.fecha,tipo:x.tipo,monto:x.monto,desc:x.desc,cat,medio:x.tipo==="ingreso"?"efectivo":tarjPorNombre(x.medio)}); save(k); });
+  if(ms.length) hechos.push(`${ms.length} movimiento${ms.length===1?"":"s"}`);
+  const destinos = () => Object.keys(S.months).filter(k=>k>=mk);
+  for(const [g,coll] of [["ingresos","ingresos"],["gastos","gastos"]]){ const xs=nuevo(g); if(!xs.length) continue; crearMesPara(mk);
+    xs.forEach(x=>{ const base = coll==="ingresos" ? {nombre:x.nombre,monto:x.monto,frec:x.frec==="unico"?"unico":x.frec,tipo:"fijo"} : {nombre:x.nombre,monto:x.monto,frec:x.frec,cat:CAT_GASTO.includes(x.cat)?x.cat:"Otros",tipo:"fijo",medio:"efectivo",dia:x.dia||""};
+      const ks = x.frec==="unico" ? [x.vence?x.vence.slice(0,7):mk] : destinos();
+      ks.forEach(k=>{ const md=crearMesPara(k); if(md[coll].some(y=>parecido(y.nombre,x.nombre))) return; md[coll].push({id:uid(),...base}); save(k); }); });
+    hechos.push(`${xs.length} ${g==="ingresos"?"ingreso":"gasto"}${xs.length===1?"":"s"} fijo${xs.length===1?"":"s"}`); }
+  const ts=nuevo("tarjetas");
+  ts.forEach(x=>{ const card={id:uid(),nombre:x.nombre,clase:"Tarjeta de crédito",franquicia:"Otra",cupo:x.cupo||0,tasa:x.tasa,tipoTasa:"EA",sistema:"capital",manejo:0,cobraSiempre:true,planExtra:0,diaPago:x.dia||"",compras:[],minReal:{}};
+    if(x.deuda>0){ const cuotas = x.cuotas>0 ? x.cuotas : (x.pago>0 ? Math.max(1,Math.ceil(x.deuda/x.pago)) : 1); card.compras.push({id:uid(),fecha:lastDayPrev(),desc:"Lo que debía al importar",valor:x.deuda,cuotas,primerCobro:thisMonth()}); }
+    S.perfil.tarjetas.push(card); });
+  if(ts.length){ savePerfil(); hechos.push(`${ts.length} tarjeta${ts.length===1?"":"s"}`); }
+  S.imp=null; S.dlg=null; render();
+  confirmSaved(hechos.length?`Importé ${hechos.join(", ")}`:"No había nada nuevo para importar");
+}
 function descargarCopia(){
   flushAll();
   const copia={app:"pecuniae-ratio",tipo:"copia",version:5,fecha:new Date().toISOString(),meses:S.months,perfil:S.perfil};
@@ -1425,16 +1511,15 @@ function descargarCopia(){
   S.perfil.ultimaCopia=todayISO(); savePerfil();
   toast("Copia descargada. Guárdala en tu Drive, correo o computador.");
 }
-function leerCopia(file){
-  const r=new FileReader();
-  r.onload=()=>{
-    let c; try{ c=JSON.parse(r.result); }catch(_){ toast("Ese archivo no es una copia de Pecuniae Ratio."); return; }
+function leerCopia(file){ const r=new FileReader(); r.onload=()=>leerCopiaTexto(r.result); r.readAsText(file); }
+function leerCopiaTexto(texto){
+  {
+    let c; try{ c=JSON.parse(texto); }catch(_){ toast("Ese archivo no es una copia de Pecuniae Ratio."); return; }
     if(!c || c.app!=="pecuniae-ratio" || typeof c.meses!=="object" || typeof c.perfil!=="object"){ toast("Ese archivo no es una copia de Pecuniae Ratio."); return; }
     const meses=Object.keys(c.meses).filter(k=>/^\d{4}-\d{2}$/.test(k));
     if(!meses.length){ toast("La copia está vacía."); return; }
-    S.menu=false; renderMenu(); S.dlg={kind:"restaurar",copia:c,meses}; renderModal();
-  };
-  r.readAsText(file);
+    S.dlg={kind:"restaurar",copia:c,meses}; renderModal();
+  }
 }
 function dlgRestaurar(d){
   const c=d.copia, p=c.perfil||{}, f=c.fecha?new Date(c.fecha):null;
@@ -1961,7 +2046,12 @@ async function accionesNuevas(act,b,e,m){
     case "cal": S.help=null; S.dlg={kind:"calendario"}; renderModal(); return true;
     case "calTodo": { const evs=eventosCalendario(); if(!evs.length) return true; if(!S.perfil.calUsado){ S.perfil.calUsado=todayISO(); savePerfil(); } descargarArchivo("pagos-pecuniae-ratio.ics", icsTexto(evs), "text/calendar;charset=utf-8"); toast(`Descargaste ${evs.length} fecha${evs.length===1?"":"s"}. Ábrelo para agregarlas a tu calendario.`); return true; }
     case "copiaDescargar": descargarCopia(); if(S.dlg && S.dlg.kind==="datos") renderModal(); return true;
-    case "copiaElegir": { const f=$("#copiaFile"); if(f){ f.value=""; f.click(); } return true; }
+    case "copiaElegir": case "importarElegir": { const f=$("#impFile"); if(f){ f.value=""; f.click(); } return true; }
+    case "importar": S.imp=null; S.help=null; S.dlg={kind:"importar"}; renderModal(); return true;
+    case "importarOtro": S.imp=null; renderModal(); return true;
+    case "importarOk": aplicarImportacion(); return true;
+    case "plantillaXlsx": descargarArchivoBlob("plantilla-pecuniae-ratio.xlsx", escribirXLSX(hojasExport(true))); toast("Plantilla descargada. Llénala en Excel y luego impórtala aquí."); return true;
+    case "exportXlsx": descargarArchivoBlob(`pecuniae-ratio-${todayISO()}.xlsx`, escribirXLSX(hojasExport(false))); toast("Descargaste tus datos en Excel. Puedes editarlos e importarlos otra vez."); return true;
     case "copiaRestaurar": if(S.dlg && S.dlg.kind==="restaurar") await restaurarCopia(); return true;
     case "gStart": S.help=null; S.menu=false; S.guia={paso:0,form:null,done:false,tmp:{}}; render(); window.scrollTo({top:0}); return true;
     case "gAbrir": { if(S.guia) return true; S.help=null; S.dlg=null; renderModal();
@@ -2149,7 +2239,8 @@ document.addEventListener("change",e=>{
   if(S.guia && e.target.id==="gPaso"){ const n=Math.max(1,Math.min(PASOS.length-2,+e.target.value||1)), g=S.guia; gSync(); g.paso=n; g.done=false; g.tmp={}; g.form=autoForm(PASOS[n]); if(g.form) g.tmp=gDefaults(g.form); marcarPaso(n); render(); window.scrollTo({top:0}); return; }
   if(S.guia && e.target.id && e.target.id.startsWith("g-")){ gSync(); scheduleRender(); return; }
   if(e.target.id==="monthSel"){ S.cur=e.target.value; S.confirmDel=false; render(); return; }
-  if(e.target.id==="copiaFile"){ const f=e.target.files&&e.target.files[0]; if(f) leerCopia(f); return; }
+  if(e.target.id==="impFile"){ const f=e.target.files&&e.target.files[0]; if(f) prepararImportacion(f); return; }
+  if(e.target.dataset && e.target.dataset.imp && S.imp){ S.imp.sel[e.target.dataset.imp]=e.target.checked; return; }
   if(e.target.id && /-medio$/.test(e.target.id)){ const w=$("#"+e.target.id.replace(/-medio$/,"-cuotasWrap")); if(w) w.hidden = e.target.value==="efectivo"; return; }
   const bnd = e.target.dataset.b; if(!bnd) return;
   const [coll,id,field,type] = bnd.split("|"); const m=M();

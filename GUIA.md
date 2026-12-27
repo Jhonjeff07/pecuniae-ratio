@@ -217,6 +217,7 @@ Estos límites los fija Google y GitHub y pueden cambiar con el tiempo. En **Fir
 | `prestamos.js` | Los cálculos de préstamos con personas (le debo / me deben). |
 | `clave.js` | La clave de acceso opcional y su teclado (solo guarda un código cifrado, nunca la clave). |
 | `frase.js` | Entiende frases como “almuerzo 15 mil con la Nu” para anotar rápido (todo pasa en el celular). |
+| `importar.js` | Lee y escribe Excel (.xlsx) y CSV dentro del celular, para importar y exportar datos. |
 | `instalar.js` | Ayuda a instalar la app como ícono: detecta el navegador y muestra sus pasos. |
 | `firebase-config.js` | La conexión con tu proyecto de Firebase (lo único que debes editar). |
 | `firestore.rules` | Las reglas de seguridad que pegas en Firebase (no hace falta subirlo a GitHub, pero no estorba). |
