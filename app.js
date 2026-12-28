@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v30";
+const VERSION_APP = "v31";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -314,7 +314,7 @@ function render(){
   if(!views[S.tab]) S.tab="hoy";
   renderMonthSel(); pintarNav();
   const m = M(), c = calc(m);
-  const appEl=$("#app"); appEl.classList.toggle("vista-hoy", S.tab==="hoy");
+  const appEl=$("#app"); appEl.className = `vista-${S.tab}${["ingresos","gastos","hormiga","historial","tarjetas","creditos","prestamos","ahorros","metas"].includes(S.tab)?" columnas":""}`;
   appEl.innerHTML = (S.tab==="hoy" ? bannerUnico() : "") + bannerOcultar(S.tab) + views[S.tab](m,c);
   const ld=$("#libraDot"); if(ld) ld.hidden=!libraUrgente(m,c);
   renderModal();
@@ -2712,12 +2712,12 @@ function avisoActualizar(){
   d.querySelector("#updBtn").addEventListener("click",()=>{ try{ flushAll(); }catch(_){} location.reload(); });
 }
 // ---------- ¡Nueva versión! (una vez por versión, en cada dispositivo) ----------
-const NUEVO = {v:"v30", items:[
+const NUEVO = {v:"v31", items:[
+  {i:"cuentas", t:"Mejor en el computador", d:"Todo alineado y en dos columnas."},
   {i:"guia", t:"Libra, tu guía", d:"Toca su carita arriba y te aconseja."},
   {i:"tarjeta", t:"Plan para salir de deudas", d:"Qué pagar primero y cuándo terminas."},
   {i:"repetir", t:"Se anotan solos", d:"Lo de Didi o el pasaje, cada día."},
   {i:"paleta", t:"42 paletas", d:"Blanco y negro, Océano, Sakura, Neón…"},
-  {i:"calendario", t:"Resumen y borrar meses", d:"Mira cómo cerró y empieza limpio."},
   {i:"instalar", t:"Se actualiza sola", d:"Siempre tienes la última versión."}]};
 function revisarVersionNueva(){
   let vista=null, viejo=false; try{ vista=localStorage.getItem("pr:versionVista"); viejo=!!vista || Object.keys(localStorage).some(k=>k.startsWith("pr:copias:")); localStorage.setItem("pr:versionVista", VERSION_APP); }catch(_){ return; }
