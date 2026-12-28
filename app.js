@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v31";
+const VERSION_APP = "v32";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -2712,7 +2712,7 @@ function avisoActualizar(){
   d.querySelector("#updBtn").addEventListener("click",()=>{ try{ flushAll(); }catch(_){} location.reload(); });
 }
 // ---------- ¡Nueva versión! (una vez por versión, en cada dispositivo) ----------
-const NUEVO = {v:"v31", items:[
+const NUEVO = {v:"v32", items:[
   {i:"cuentas", t:"Mejor en el computador", d:"Todo alineado y en dos columnas."},
   {i:"guia", t:"Libra, tu guía", d:"Toca su carita arriba y te aconseja."},
   {i:"tarjeta", t:"Plan para salir de deudas", d:"Qué pagar primero y cuándo terminas."},

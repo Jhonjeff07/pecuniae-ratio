@@ -434,7 +434,7 @@ span.chip .icon-btn{width:40px;height:40px}
 .oc-ban{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;margin:0 0 12px;border-radius:var(--r2);border:1px dashed var(--line-strong);font-size:.9375rem;color:var(--muted)}
 
 /* Historial */
-.chart svg{width:100%;height:auto;display:block}
+.chart svg{width:100%;height:auto;max-height:260px;display:block}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{border-collapse:collapse;width:100%;font-size:.9375rem}
 th,td{padding:10px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
