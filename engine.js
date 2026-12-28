@@ -200,7 +200,8 @@ export function cardState(card, ctx, M) {
     estado: estadoPago(r, M, ctx.cur), estadoDeuda, ultimoUso, mesesSinUso: ultimoUso === null ? null : M - ultimoUso,
     cupo, disponible: cupo - deuda, uso: cupo > 0 ? deuda / cupo : 0, ea: tasaEA(card.tasa, card.tipoTasa),
     items: base.items, eval: ev, plan, minOf: X => { const x = rows.find(y => y.X === X); return x ? x.MIN : 0; },
-    deudaEn: X => { const x = rows.find(y => y.X === X); return x ? x.B : 0; }, prevMora: rPrev ? Math.max(0, rPrev.MIN - rPrev.P) : 0
+    deudaEn: X => { const x = rows.find(y => y.X === X); return x ? x.B : 0; },
+    minBase: X => { const x = base.rows.find(y => y.X === X); return x ? x.MIN : 0; }, deudaMin: X => { const x = base.rows.find(y => y.X === X); return x ? x.B : 0; }, prevMora: rPrev ? Math.max(0, rPrev.MIN - rPrev.P) : 0
   };
 }
 // ---------- Estado de un crédito de cuotas (no rotativo) ----------
@@ -223,7 +224,8 @@ export function creditState(cr, ctx, M) {
     seguro: r ? r.MAN : 0, mora: r ? r.MORA : 0, aFavor: r ? r.aFavor : 0, estado: estadoPago(r, M, ctx.cur), estadoDeuda,
     cuotaN, ea: it.eaUsada / 100, eval: ev, plan, vencido: M > it.fin && deuda > 0.5,
     minOf: X => { const x = rows.find(y => y.X === X); return x ? x.MIN : 0; },
-    deudaEn: X => { const x = rows.find(y => y.X === X); return x ? x.B : 0; }
+    deudaEn: X => { const x = rows.find(y => y.X === X); return x ? x.B : 0; },
+    minBase: X => { const x = base.rows.find(y => y.X === X); return x ? x.MIN : 0; }, deudaMin: X => { const x = base.rows.find(y => y.X === X); return x ? x.B : 0; }
   };
 }
 
