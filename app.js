@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v27";
+const VERSION_APP = "v28";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -198,7 +198,7 @@ if(!configured){
 function renderLogin(err){
   ponerSprite();
   $("#root").innerHTML = `<div class="screen bienvenida"><div class="login">
-    <img class="logo" src="${LOGO}" alt="">
+    <div class="login-libra"><video class="lv" src="icons/libra.mp4" poster="${LOGO}" autoplay muted loop playsinline aria-hidden="true"></video><img class="logo" src="${LOGO}" alt=""></div>
     <h1>Pecuniae Ratio</h1>
     <p class="lema">Cuentas claras</p>
     <ul>
@@ -229,9 +229,8 @@ function renderShell(){
   $("#root").innerHTML = `
   <div id="offline" class="offline" ${navigator.onLine?"hidden":""}>Sin internet. Sigue anotando: se sube a tu cuenta cuando vuelva la conexión.</div>
   <header class="top"><div class="top-in">
-    <span class="marca"><img src="${LOGO}" alt="Pecuniae Ratio" width="28" height="28"></span>
+    <button class="librabtn" data-act="libra" aria-label="Libra, tu guía de Pecuniae Ratio" title="Libra, tu guía">${libra(32,"feliz","vivo suave")}<i class="lb-dot" id="libraDot" hidden></i></button>
     <button class="mesbtn" id="mesBtn" data-act="mesSel" aria-haspopup="dialog"></button>
-    <button class="librabtn" data-act="libra" aria-label="Libra, tu guía" title="Libra, tu guía">${libra(30)}<i class="lb-dot" id="libraDot" hidden></i></button>
     <button class="estadobtn" data-act="estado" aria-label="Todo guardado en tu cuenta" title="Todo guardado en tu cuenta"><span class="sdot st-ok" id="status"></span></button>
     <span class="sr-only" id="statusTxt" aria-live="polite"></span>
   </div></header>
@@ -1388,7 +1387,7 @@ function vPrestamos(m,c){
 // ---------- Ayuda ----------
 const AYUDA = [
  {id:"inicio", t:"¿Por dónde empiezo?", h:`<p>Lo más fácil es la <b>guía paso a paso</b>: está en Ajustes, Ayuda. Te pregunto todo en orden y puedes volver a cualquier paso.</p><p>Si prefieres hacerlo tú:</p><ol><li><b>Cuentas:</b> lo que te entra (Ingresos) y lo que pagas siempre (Egresos).</li><li><b>Deudas:</b> tarjetas, créditos y préstamos.</li><li><b>Ahorro:</b> tus cuentas y para qué ahorras.</li></ol><p>Después, cada día, solo tocas <b>Anotar</b> en Hoy.</p>`},
- {id:"libra", t:"¿Quién es Libra?", h:`<p>Libra es tu guía. Toca su carita arriba, en cualquier pantalla: te dice qué ve en tus números y cómo funciona lo que tienes al frente.</p><p>Si tiene algo urgente, como un pago atrasado o un tope pasado, le aparece un puntito.</p>`},
+ {id:"libra", t:"¿Quién es Libra?", h:`<p>Libra es tu guía. Toca su carita arriba, en cualquier pantalla: te dice qué ve en tus números y cómo funciona lo que tienes al frente.</p><p>Si tiene algo urgente, como un pago atrasado o un tope pasado, le aparece un puntito.</p><video class="faq-libra" src="icons/libra.mp4" poster="icons/logo.svg" muted loop playsinline controls preload="none" aria-label="Libra en movimiento"></video>`},
  {id:"hoy", t:"¿Qué significa “Hoy puedes gastar”?", h:`<p>Es lo que puedes gastar hoy sin pasarte del mes:</p><p><b>(lo que entra − gastos fijos − deudas − ahorro) ÷ días que faltan</b>, menos lo que ya gastaste hoy.</p><p>Si un día gastas menos, los siguientes tienes un poco más. Toca <b>¿De dónde sale?</b> para ver la cuenta con tus números.</p>`},
  {id:"guardar", t:"¿Cómo sé que se guardó?", h:`<p>Todo se guarda solo mientras escribes. Arriba a la derecha hay un puntito:</p><ul><li><b>Quieto:</b> todo quedó guardado en tu cuenta.</li><li><b>Titilando:</b> estoy guardando.</li><li><b>Gris:</b> no hay internet; se guarda en el celular y se sube cuando vuelva la conexión.</li><li><b>Rojo:</b> algo falló. Tócalo para ver qué pasó.</li></ul>`},
  {id:"anotar", t:"Anotar un gasto o un ingreso", h:`<p>En Hoy toca <b>Anotar</b> y dilo o escríbelo como se lo dirías a un amigo:</p><ul><li>“gasté 15 mil en almuerzo con la Nu”</li><li>“tinto 2.500”, “ayer taxi 18 mil”</li><li>“me pagaron 80 lucas de domicilios”</li><li>“tenis de 250 mil a 6 cuotas con tarjeta”</li></ul><p>Aparecen fichas con lo que entendí: el valor, si es gasto, hormiga o ingreso, la categoría y cómo pagaste. Toca una para cambiarla.</p><p>Entiendo “mil”, “lucas”, “palos”, “ayer”, “antier” y el nombre de tus tarjetas, y aprendo de lo que corriges. El dictado lo hace tu navegador; entender la frase pasa en tu celular.</p>`},
@@ -1489,7 +1488,7 @@ function dlgLibra(){
   const animo=tips.some(x=>x.n==="bad")?"alerta":tips.some(x=>x.n==="ok")?"fiesta":"feliz";
   const ids=(LIBRA_AYUDA[tab]||["inicio"]).filter(id=>AYUDA.some(a=>a.id===id)).slice(0,2);
   const guia=!S.perfil.guia||guiaPendiente();
-  return `<div class="lb-top">${libra(68,animo,"lb-anim")}<div><b class="lb-nom">Hola, soy Libra</b><p class="subtle">${LIBRA_SALUDO[tab]||"Te ayudo con lo que veas aquí."}</p></div></div>
+  return `<div class="lb-top">${libra(76,animo,"vivo")}<div><b class="lb-nom">Hola, soy Libra</b><p class="subtle">${LIBRA_SALUDO[tab]||"Te ayudo con lo que veas aquí."}</p></div></div>
     ${tips.length?`<div class="lb-tips">${tips.map(x=>`<div class="lb-tip ${x.n||""}"><p>${x.t}</p>${x.a?`<button class="btn small" data-act="${x.a}"${x.v?` data-v="${x.v}"`:""}>${x.b}</button>`:""}</div>`).join("")}</div>`:""}
     <p class="lb-sub">Cómo funciona esta pantalla</p>
     ${ids.map(id=>{ const a=AYUDA.find(x=>x.id===id); return `<details class="hq-item"><summary>${a.t}</summary><div class="hq-b">${a.h}</div></details>`; }).join("")}
@@ -2277,7 +2276,7 @@ async function accionesNuevas(act,b,e,m){
   switch(act){
     case "unfold": ocultarToast(); S.open.add(b.dataset.id); render(); setTimeout(()=>{ const el=document.querySelector(`[data-fold="${CSS.escape(b.dataset.id)}"]`); if(el) el.scrollIntoView({block:"nearest"}); },0); return true;
     case "fold": S.open.delete(b.dataset.id); if(b.dataset.id.startsWith("r:")) generarRepetidos(); render(); if(S.repAviso){ toast(S.repAviso); S.repAviso=null; } else confirmSaved(b.dataset.l||"Guardado"); return true;
-    case "libra": S.help=null; S.dlg={kind:"libra"}; if(!S.perfil.libraVisto){ S.perfil.libraVisto=todayISO(); savePerfil(); } renderModal(); return true;
+    case "libra": { const sv=b.querySelector(".libra"); if(sv){ sv.classList.remove("salta"); void sv.getBoundingClientRect(); sv.classList.add("salta"); } } S.help=null; S.dlg={kind:"libra"}; if(!S.perfil.libraVisto){ S.perfil.libraVisto=todayISO(); savePerfil(); } renderModal(); return true;
     case "estrategia": S.perfil.planDeudas={...(S.perfil.planDeudas||{}), estrategia:b.dataset.v==="bola"?"bola":"avalancha"}; S.pleg.plan=true; savePerfil(); render(); return true;
     case "verPlan": try{ localStorage.setItem("pr:vioPlan","1"); }catch(_){} S.dlg=null; S.help=null; renderModal(); S.pleg.plan=true; irATab(S.perfil.tarjetas.length||!S.perfil.creditos.length?"tarjetas":"creditos"); setTimeout(()=>{ const p=document.querySelector('[data-k="plan"]'); if(p) p.scrollIntoView({block:"start"}); },120); return true;
     case "verResumen": { const pk=b.dataset.v; S.perfil.resumenVisto=pk; savePerfil(); S.dlg=null; S.help=null; renderModal(); if(S.months[pk]) S.cur=pk; irATab("historial"); return true; }
