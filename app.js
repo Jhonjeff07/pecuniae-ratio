@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v28";
+const VERSION_APP = "v29";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -1496,10 +1496,9 @@ function dlgLibra(){
 }
 function dlgApariencia(){
   const act=(window.paletaActual&&window.paletaActual())||"tinta", modo=temaActual()==="dark"?"oscuro":"claro";
-  const P=window.PALETAS||{};
-  return `<p class="hint">Todas se leen bien de día y de noche.</p>
-    <div class="paletas" role="group" aria-label="Paletas" data-un-control>${Object.entries(P).map(([id,p])=>{ const v=p[modo];
-      return `<button class="pal" data-act="paleta" data-v="${id}" aria-pressed="${id===act}"><span class="pal-m" aria-hidden="true"><i style="background:${v["--bg"]}"></i><i style="background:${v["--accent"]}"></i><i style="background:${v["--support"]}"></i><i style="background:${v["--ingreso"]}"></i></span><b>${esc(p.nombre)}</b></button>`; }).join("")}</div>`;
+  const P=window.PALETAS||{}, grupos=["Neutras","Cálidas","Frías","Vivas"];
+  const tile=([id,p])=>{ const v=p[modo]; return `<button class="pal" data-act="paleta" data-v="${id}" aria-pressed="${id===act}" title="${esc(p.desc||"")}"><span class="pal-m" aria-hidden="true"><i style="background:${v["--bg"]}"></i><i style="background:${v["--accent"]}"></i><i style="background:${v["--support"]}"></i><i style="background:${v["--ingreso"]}"></i></span><b>${esc(p.nombre)}</b></button>`; };
+  return `<div class="paletas-g" role="group" aria-label="Paletas" data-un-control>${grupos.map(g=>{ const xs=Object.entries(P).filter(([,p])=>(p.grupo||"Cálidas")===g); return xs.length?`<p class="pal-gt">${g}</p><div class="paletas">${xs.map(tile).join("")}</div>`:""; }).join("")}</div>`;
 }
 function dlgPresupuesto(){
   const m=M(), oc=ocultas();
@@ -1536,7 +1535,12 @@ function dlgAyudas(){
 function dlgMes(){
   const ks=Object.keys(S.months).sort().reverse(), sig=nextMonth(Object.keys(S.months).sort().pop());
   return `${ks.map(k=>`<button class="aj-f" data-act="elegirMes" data-v="${k}" ${k===S.cur?'aria-current="true"':""}>${ic(k===S.cur?"check":"calendario")}<span>${cap(monthName(k))}${k===thisMonth()?"<small>Este mes</small>":""}</span></button>`).join("")}
-    <div class="acciones"><button class="btn" data-act="newMonth">${ic("sumar")} Crear ${monthName(sig)}</button></div>`;
+    <div class="acciones"><button class="btn" data-act="newMonth">${ic("sumar")} Crear ${monthName(sig)}</button></div>
+    ${(()=>{ const viejos=Object.keys(S.months).filter(k=>k<thisMonth()).sort(); if(!viejos.length) return "";
+      return `<details class="plegable mes-borrar" ${po("borrarMeses")}><summary>Borrar meses anteriores <span class="total">${viejos.length}</span></summary>
+        <p class="hint">Borra ${viejos.map(k=>monthName(k)).join(", ")}. Tus tarjetas, créditos, ahorros y metas no se tocan, y los pagos se revisan desde ${monthName(thisMonth())}.</p>
+        <p class="subtle">Hoy queda una copia automática por si te arrepientes (Ajustes, Tus datos, Copias de seguridad).</p>
+        <button class="btn peligro" data-act="borrarMesesViejos">${ic("borrar")} ${S.confirmViejos?`Toca otra vez para borrar ${viejos.length===1?"1 mes":viejos.length+" meses"}`:`Borrar ${viejos.length===1?"1 mes":viejos.length+" meses"}`}</button></details>`; })()}`;
 }
 function dlgMovs(){
   const m=M(), movs=[...m.movs].sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||""));
@@ -1777,11 +1781,11 @@ function aplicarImportacion(){
 const COPIAS_MAX = 7;
 const copiasKey = () => `pr:copias:${S.user?S.user.uid:"x"}`;
 function copiasAuto(){ try{ const l=JSON.parse(localStorage.getItem(copiasKey())||"[]"); return Array.isArray(l)?l:[]; }catch(_){ return []; } }
-function copiaAuto(){
+function copiaAuto(forzar){
   try{
     if(!S.user || !S.perfil || sinDatos()) return;            // nunca guarda una cuenta vacía encima de copias buenas
     const hoy=todayISO(); let l=copiasAuto();
-    if(l[0] && l[0].fecha===hoy) return;                        // la primera del día queda: guarda cómo estaba todo al abrir
+    if(l[0] && l[0].fecha===hoy && !forzar) return;                        // la primera del día queda: guarda cómo estaba todo al abrir
     l.unshift({fecha:hoy, hora:new Date().toISOString(), datos:{app:"pecuniae-ratio",tipo:"copia",version:5,fecha:new Date().toISOString(),meses:S.months,perfil:{...S.perfil,pin:null}}});
     l=l.slice(0,COPIAS_MAX);
     for(;;){ try{ localStorage.setItem(copiasKey(), JSON.stringify(l)); break; }catch(e){ if(l.length<=1) break; l.pop(); } }
@@ -2287,7 +2291,7 @@ async function accionesNuevas(act,b,e,m){
       S.perfil.repetidos.push({id,nombre:"",monto:0,frec:"diario",tipo:lado==="ingreso"?"ingreso":"gasto",cat:lado==="ingreso"?"Trabajo extra":"Transporte",medio:"efectivo",desde:todayISO(),activo:true,ultimo:null});
       S.open.add("r:"+id); S.pleg["rep-"+lado]=true; savePerfil(); render(); const i=document.querySelector(`[data-b="repetidos|${id}|nombre|text"]`); if(i){ i.focus(); i.scrollIntoView({block:"center"}); } return true; }
     case "help": S.dlg=null; S.help=b.dataset.v||"todas"; renderModal(); return true;
-    case "helpClose": if(rec&&S.voz&&S.voz.escuchando) rec.stop(); S.help=null; S.dlg=null; S.confirmAll=false; renderModal(); return true;
+    case "helpClose": if(rec&&S.voz&&S.voz.escuchando) rec.stop(); S.help=null; S.dlg=null; S.confirmAll=false; S.confirmViejos=false; renderModal(); return true;
     case "anotar": S.help=null; S.dlg={kind:"anotar"}; renderModal(); setTimeout(()=>{ const i=$("#vozTxt"); if(i) i.focus({preventScroll:true}); },60); return true;
     case "deDonde": try{ localStorage.setItem("pr:vioDeDonde","1"); }catch(_){} S.dlg={kind:"dedonde"}; renderModal(); return true;
     case "verTodosMovs": S.movEditar=false; S.dlg={kind:"movs"}; renderModal(); return true;
@@ -2541,6 +2545,16 @@ document.addEventListener("click",async e=>{
   if(act==="undo"){ if(S.undo){ S.undo(); S.undo=null; } $("#toast").hidden=true; return; }
   if(act==="newMonth"){ newMonth(); return; }
   if(act==="goMonth"){ S.cur=b.dataset.v; S.tab="hoy"; render(); return; }
+  if(act==="borrarMesesViejos"){
+    const viejos=Object.keys(S.months).filter(k=>k<thisMonth());
+    if(!viejos.length) return;
+    if(!S.confirmViejos){ S.confirmViejos=true; renderModal(); return; }
+    S.confirmViejos=false; copiaAuto(true);
+    for(const k of viejos){ clearTimeout(pending.get(k)); pending.delete(k); delete S.months[k]; try{ await deleteDoc(monthDoc(k)); }catch(err){ console.error(err); } }
+    if(S.perfil.inicio<thisMonth()){ S.perfil.inicio=thisMonth(); savePerfil(); }
+    S.cur=thisMonth(); S.dlg=null; render();
+    toast(`Borraste ${viejos.length===1?monthName(viejos[0]):viejos.length+" meses"}. Empiezas limpio en ${monthName(thisMonth())}.`); return;
+  }
   if(act==="delMonth"){
     if(Object.keys(S.months).length<=1){ toast("Necesitas al menos un mes."); return; }
     if(!S.confirmDel){ S.confirmDel=true; render(); return; }
