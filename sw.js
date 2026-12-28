@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra aunque no haya internet.
 // Si cambias algún archivo de la app, sube este número (v23, v24…) para que todos reciban la versión nueva.
-const VERSION = "presupuesto-v29";
+const VERSION = "presupuesto-v30";
 const SHELL = ["./","index.html","estilo.css","paletas.js","app.js","iconos.js","ilustraciones.js","engine.js","ahorros.js","prestamos.js","clave.js","frase.js","instalar.js","importar.js","plan.js","libra.js","firebase-config.js","manifest.webmanifest",
   "fonts/cardo-regular.woff2","fonts/cardo-italic.woff2","fonts/cardo-bold.woff2","fonts/source-sans-3.woff2",
   "icons/logo.svg","icons/favicon.svg","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-192.png","icons/icon-maskable-512.png","icons/apple-touch-icon.png","icons/favicon-96.png","favicon.ico"];
@@ -23,7 +23,7 @@ self.addEventListener("fetch", e => {
   if (!isApp && !isLib) return;
   if (isApp) {
     // Primero internet (para recibir cambios), y si no hay, la copia guardada
-    e.respondWith(fetch(req).then(r => { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); return r; })
+    e.respondWith(fetch(req, { cache: "no-cache" }).then(r => { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); return r; })
       .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match("index.html"))));
   } else {
     // Librerías de Firebase: la copia guardada primero

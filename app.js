@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v29";
+const VERSION_APP = "v30";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -186,7 +186,7 @@ if(!configured){
     const acc=new URLSearchParams(location.search).get("accion");
     if(acc){ try{ history.replaceState(null,"",location.pathname); }catch(_){} if(!S.guia){ S.tab="hoy"; S.cur=S.months[thisMonth()]?thisMonth():S.cur; if(acc==="anotar") S.dlg={kind:"anotar"}; } }
     if(S.perfil.pin) pedirClave();
-    generarRepetidos();
+    generarRepetidos(); revisarVersionNueva();
     renderShell(); render(); copiaAuto();
     if(S.repAviso){ toast(S.repAviso); S.repAviso=null; }
     if(acc==="pagos") setTimeout(()=>{ const p=$(".pagos"); if(p) p.scrollIntoView({block:"start"}); },80);
@@ -1576,9 +1576,9 @@ function renderModal(){
   if(S.help){ renderHelpSheet(el,quieto); return; }
   const d=S.dlg, m=S.cur?M():null;
   const titulo={anotar:"Anotar",dedonde:"¿De dónde sale?",movs:m?`Movimientos de ${MESES[+m.mes.slice(5)-1]}`:"Movimientos",mes:"Elige el mes",apariencia:"Colores",presupuesto:"Presupuesto",
-    recordatorios:"Clave y recordatorios",libra:"Libra",datos:"Tus datos",importar:"Importar datos",copias:"Copias de seguridad",ayudas:"Ayuda",instalar:"Instalar en el celular",novedades:"Novedades",clave:"Clave de acceso",
+    recordatorios:"Clave y recordatorios",libra:"Libra",nuevaVersion:"Novedades",datos:"Tus datos",importar:"Importar datos",copias:"Copias de seguridad",ayudas:"Ayuda",instalar:"Instalar en el celular",novedades:"Novedades",clave:"Clave de acceso",
     privAcepta:"Antes de seguir: tu privacidad",privacidad:"Aviso de privacidad",restaurar:"Restaurar una copia",calendario:"Agregar a mi calendario"}[k]||"";
-  const cuerpo={anotar:()=>dimelo(M()),dedonde:()=>{ const mm=M(); return deDondeSale(mm,calc(mm)); },movs:dlgMovs,mes:dlgMes,apariencia:dlgApariencia,presupuesto:dlgPresupuesto,recordatorios:dlgRecordatorios,libra:dlgLibra,
+  const cuerpo={anotar:()=>dimelo(M()),dedonde:()=>{ const mm=M(); return deDondeSale(mm,calc(mm)); },movs:dlgMovs,mes:dlgMes,apariencia:dlgApariencia,presupuesto:dlgPresupuesto,recordatorios:dlgRecordatorios,libra:dlgLibra,nuevaVersion:dlgNuevaVersion,
     datos:dlgDatos,importar:dlgImportar,copias:dlgCopias,ayudas:dlgAyudas,instalar:dlgInstalar,novedades:dlgNovedades,clave:dlgClave,privAcepta:dlgPrivAcepta,privacidad:()=>PRIVACIDAD_HTML,restaurar:dlgRestaurar,calendario:dlgCalendario}[k];
   el.innerHTML = `<div class="modal ${quieto?"quieto":""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${titulo}">
     <div class="sheet-h"><h2>${titulo}</h2>${k==="privAcepta"?"":`<button class="icon-btn" data-act="helpClose" aria-label="Cerrar">${ic("cerrar")}</button>`}</div>
@@ -2280,6 +2280,7 @@ async function accionesNuevas(act,b,e,m){
   switch(act){
     case "unfold": ocultarToast(); S.open.add(b.dataset.id); render(); setTimeout(()=>{ const el=document.querySelector(`[data-fold="${CSS.escape(b.dataset.id)}"]`); if(el) el.scrollIntoView({block:"nearest"}); },0); return true;
     case "fold": S.open.delete(b.dataset.id); if(b.dataset.id.startsWith("r:")) generarRepetidos(); render(); if(S.repAviso){ toast(S.repAviso); S.repAviso=null; } else confirmSaved(b.dataset.l||"Guardado"); return true;
+    case "nvOk": S.dlg=null; if(S.perfil){ S.perfil.novedades=NOVEDADES_ID; savePerfil(); } render(); toast("¡Disfrútala! Libra te espera arriba si necesitas algo."); return true;
     case "libra": { const sv=b.querySelector(".libra"); if(sv){ sv.classList.remove("salta"); void sv.getBoundingClientRect(); sv.classList.add("salta"); } } S.help=null; S.dlg={kind:"libra"}; if(!S.perfil.libraVisto){ S.perfil.libraVisto=todayISO(); savePerfil(); } renderModal(); return true;
     case "estrategia": S.perfil.planDeudas={...(S.perfil.planDeudas||{}), estrategia:b.dataset.v==="bola"?"bola":"avalancha"}; S.pleg.plan=true; savePerfil(); render(); return true;
     case "verPlan": try{ localStorage.setItem("pr:vioPlan","1"); }catch(_){} S.dlg=null; S.help=null; renderModal(); S.pleg.plan=true; irATab(S.perfil.tarjetas.length||!S.perfil.creditos.length?"tarjetas":"creditos"); setTimeout(()=>{ const p=document.querySelector('[data-k="plan"]'); if(p) p.scrollIntoView({block:"start"}); },120); return true;
@@ -2686,4 +2687,50 @@ document.addEventListener("keydown",e=>{
 });
 
 // ---------- App instalable (funciona sin internet) ----------
-if("serviceWorker" in navigator){ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{})); }
+// ---------- Siempre la última versión ----------
+// Al abrir, la app pide los archivos sin caché. Si sale una versión mientras está abierta:
+// recién abierta, se recarga sola; si ya la estás usando, te avisa con un botón para actualizar.
+if("serviceWorker" in navigator){
+  const T0=Date.now(), habia=!!navigator.serviceWorker.controller; let usada=false, recargando=false;
+  document.addEventListener("pointerdown",()=>{ usada=true; },{capture:true,once:true});
+  window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
+    const revisar=()=>reg.update().catch(()=>{});
+    document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") revisar(); });
+    setInterval(revisar, 20*60*1000);
+  }).catch(()=>{}));
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(!habia || recargando) return;
+    if(!usada || Date.now()-T0<12000){ recargando=true; try{ flushAll(); }catch(_){} location.reload(); return; }
+    avisoActualizar();
+  });
+}
+function avisoActualizar(){
+  if($("#upd")) return;
+  const d=document.createElement("div"); d.id="upd"; d.className="upd"; d.setAttribute("role","status");
+  d.innerHTML=`${libra(34,"fiesta","vivo")}<p><b>¡Llegó una versión nueva!</b><span>Actualiza para estrenarla.</span></p><button class="btn primary small" id="updBtn">Actualizar</button>`;
+  document.body.appendChild(d);
+  d.querySelector("#updBtn").addEventListener("click",()=>{ try{ flushAll(); }catch(_){} location.reload(); });
+}
+// ---------- ¡Nueva versión! (una vez por versión, en cada dispositivo) ----------
+const NUEVO = {v:"v30", items:[
+  {i:"guia", t:"Libra, tu guía", d:"Toca su carita arriba y te aconseja."},
+  {i:"tarjeta", t:"Plan para salir de deudas", d:"Qué pagar primero y cuándo terminas."},
+  {i:"repetir", t:"Se anotan solos", d:"Lo de Didi o el pasaje, cada día."},
+  {i:"paleta", t:"42 paletas", d:"Blanco y negro, Océano, Sakura, Neón…"},
+  {i:"calendario", t:"Resumen y borrar meses", d:"Mira cómo cerró y empieza limpio."},
+  {i:"instalar", t:"Se actualiza sola", d:"Siempre tienes la última versión."}]};
+function revisarVersionNueva(){
+  let vista=null, viejo=false; try{ vista=localStorage.getItem("pr:versionVista"); viejo=!!vista || Object.keys(localStorage).some(k=>k.startsWith("pr:copias:")); localStorage.setItem("pr:versionVista", VERSION_APP); }catch(_){ return; }
+  if(!viejo || vista===VERSION_APP || NUEVO.v!==VERSION_APP || S.guia || S.dlg || sinDatos()) return;
+  S.dlg={kind:"nuevaVersion"};
+}
+function dlgNuevaVersion(){
+  return `<div class="nv">
+    <div class="nv-top"><span class="nv-conf" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>${libra(104,"fiesta","vivo")}</div>
+    <span class="nv-pill">Versión ${VERSION_APP.slice(1)}</span>
+    <h2 class="nv-t">¡Nueva versión!</h2>
+    <p class="subtle nv-s">Esto es lo que trae:</p>
+    <ul class="nv-l">${NUEVO.items.map(x=>`<li><span class="nv-i" aria-hidden="true">${ic(x.i)}</span><span><b>${x.t}</b><small>${x.d}</small></span></li>`).join("")}</ul>
+    <button class="btn primary big nv-ok" data-act="nvOk">¡A estrenar!</button>
+  </div>`;
+}
