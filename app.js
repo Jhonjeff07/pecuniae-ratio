@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v32";
+const VERSION_APP = "v33";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -2280,7 +2280,7 @@ async function accionesNuevas(act,b,e,m){
   switch(act){
     case "unfold": ocultarToast(); S.open.add(b.dataset.id); render(); setTimeout(()=>{ const el=document.querySelector(`[data-fold="${CSS.escape(b.dataset.id)}"]`); if(el) el.scrollIntoView({block:"nearest"}); },0); return true;
     case "fold": S.open.delete(b.dataset.id); if(b.dataset.id.startsWith("r:")) generarRepetidos(); render(); if(S.repAviso){ toast(S.repAviso); S.repAviso=null; } else confirmSaved(b.dataset.l||"Guardado"); return true;
-    case "nvOk": S.dlg=null; if(S.perfil){ S.perfil.novedades=NOVEDADES_ID; savePerfil(); } render(); toast("¡Disfrútala! Libra te espera arriba si necesitas algo."); return true;
+    case "nvOk": versionVista(); S.dlg=null; if(S.perfil){ S.perfil.novedades=NOVEDADES_ID; savePerfil(); } render(); toast("¡Disfrútala! Libra te espera arriba si necesitas algo."); return true;
     case "libra": { const sv=b.querySelector(".libra"); if(sv){ sv.classList.remove("salta"); void sv.getBoundingClientRect(); sv.classList.add("salta"); } } S.help=null; S.dlg={kind:"libra"}; if(!S.perfil.libraVisto){ S.perfil.libraVisto=todayISO(); savePerfil(); } renderModal(); return true;
     case "estrategia": S.perfil.planDeudas={...(S.perfil.planDeudas||{}), estrategia:b.dataset.v==="bola"?"bola":"avalancha"}; S.pleg.plan=true; savePerfil(); render(); return true;
     case "verPlan": try{ localStorage.setItem("pr:vioPlan","1"); }catch(_){} S.dlg=null; S.help=null; renderModal(); S.pleg.plan=true; irATab(S.perfil.tarjetas.length||!S.perfil.creditos.length?"tarjetas":"creditos"); setTimeout(()=>{ const p=document.querySelector('[data-k="plan"]'); if(p) p.scrollIntoView({block:"start"}); },120); return true;
@@ -2292,7 +2292,7 @@ async function accionesNuevas(act,b,e,m){
       S.perfil.repetidos.push({id,nombre:"",monto:0,frec:"diario",tipo:lado==="ingreso"?"ingreso":"gasto",cat:lado==="ingreso"?"Trabajo extra":"Transporte",medio:"efectivo",desde:todayISO(),activo:true,ultimo:null});
       S.open.add("r:"+id); S.pleg["rep-"+lado]=true; savePerfil(); render(); const i=document.querySelector(`[data-b="repetidos|${id}|nombre|text"]`); if(i){ i.focus(); i.scrollIntoView({block:"center"}); } return true; }
     case "help": S.dlg=null; S.help=b.dataset.v||"todas"; renderModal(); return true;
-    case "helpClose": if(rec&&S.voz&&S.voz.escuchando) rec.stop(); S.help=null; S.dlg=null; S.confirmAll=false; S.confirmViejos=false; renderModal(); return true;
+    case "helpClose": if(S.dlg&&S.dlg.kind==="nuevaVersion") versionVista(); if(rec&&S.voz&&S.voz.escuchando) rec.stop(); S.help=null; S.dlg=null; S.confirmAll=false; S.confirmViejos=false; renderModal(); return true;
     case "anotar": S.help=null; S.dlg={kind:"anotar"}; renderModal(); setTimeout(()=>{ const i=$("#vozTxt"); if(i) i.focus({preventScroll:true}); },60); return true;
     case "deDonde": try{ localStorage.setItem("pr:vioDeDonde","1"); }catch(_){} S.dlg={kind:"dedonde"}; renderModal(); return true;
     case "verTodosMovs": S.movEditar=false; S.dlg={kind:"movs"}; renderModal(); return true;
@@ -2700,8 +2700,12 @@ if("serviceWorker" in navigator){
   }).catch(()=>{}));
   navigator.serviceWorker.addEventListener("controllerchange",()=>{
     if(!habia || recargando) return;
-    if(!usada || Date.now()-T0<12000){ recargando=true; try{ flushAll(); }catch(_){} location.reload(); return; }
-    avisoActualizar();
+    // Si esta página ya trae la versión nueva (se pidió sin caché), no hace falta recargar.
+    fetch("sw.js",{cache:"no-store"}).then(r=>r.text()).then(t=>{
+      const v=(t.match(/presupuesto-(v\d+)/)||[])[1]; if(!v || v===VERSION_APP) return;
+      if(!usada || Date.now()-T0<12000){ recargando=true; try{ flushAll(); }catch(_){} location.reload(); return; }
+      avisoActualizar();
+    }).catch(()=>{});
   });
 }
 function avisoActualizar(){
@@ -2712,7 +2716,7 @@ function avisoActualizar(){
   d.querySelector("#updBtn").addEventListener("click",()=>{ try{ flushAll(); }catch(_){} location.reload(); });
 }
 // ---------- ¡Nueva versión! (una vez por versión, en cada dispositivo) ----------
-const NUEVO = {v:"v32", items:[
+const NUEVO = {v:"v31", items:[
   {i:"cuentas", t:"Mejor en el computador", d:"Todo alineado y en dos columnas."},
   {i:"guia", t:"Libra, tu guía", d:"Toca su carita arriba y te aconseja."},
   {i:"tarjeta", t:"Plan para salir de deudas", d:"Qué pagar primero y cuándo terminas."},
@@ -2720,10 +2724,13 @@ const NUEVO = {v:"v32", items:[
   {i:"paleta", t:"42 paletas", d:"Blanco y negro, Océano, Sakura, Neón…"},
   {i:"instalar", t:"Se actualiza sola", d:"Siempre tienes la última versión."}]};
 function revisarVersionNueva(){
-  let vista=null, viejo=false; try{ vista=localStorage.getItem("pr:versionVista"); viejo=!!vista || Object.keys(localStorage).some(k=>k.startsWith("pr:copias:")); localStorage.setItem("pr:versionVista", VERSION_APP); }catch(_){ return; }
-  if(!viejo || vista===VERSION_APP || NUEVO.v!==VERSION_APP || S.guia || S.dlg || sinDatos()) return;
-  S.dlg={kind:"nuevaVersion"};
+  let vista=null, viejo=false; try{ vista=localStorage.getItem("pr:versionVista"); viejo=!!vista || Object.keys(localStorage).some(k=>k.startsWith("pr:copias:")); }catch(_){ return; }
+  const num=v=>+(String(v||"v0").replace(/\D/g,"")||0);
+  // Solo sale si esta versión trae novedades (NUEVO.v) que aún no viste; los arreglos pequeños se actualizan en silencio.
+  if(!viejo || num(vista)>=num(NUEVO.v) || S.guia || S.dlg || sinDatos()){ versionVista(); return; }
+  S.dlg={kind:"nuevaVersion"};   // se marca como vista solo cuando la cierras, así una recarga no te la esconde
 }
+function versionVista(){ try{ localStorage.setItem("pr:versionVista", VERSION_APP); }catch(_){} }
 function dlgNuevaVersion(){
   return `<div class="nv">
     <div class="nv-top"><span class="nv-conf" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>${libra(104,"fiesta","vivo")}</div>
