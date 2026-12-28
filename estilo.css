@@ -348,7 +348,7 @@ span.chip .icon-btn{width:40px;height:40px}
 .interruptor::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:transform .2s,background .2s}
 [aria-pressed="true"] .interruptor{background:var(--accent);border-color:var(--accent)}
 [aria-pressed="true"] .interruptor::after{transform:translateX(20px);background:var(--accent-ink)}
-.paletas{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:6px}
+.paletas{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:10px;margin-top:6px}
 .pal{display:grid;gap:8px;padding:10px;border-radius:var(--r2);border:1px solid var(--line);background:var(--surface);cursor:pointer;text-align:left;color:var(--ink);min-height:44px}
 .pal[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 .pal-m{display:flex;height:34px;border-radius:var(--r1);overflow:hidden;border:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}

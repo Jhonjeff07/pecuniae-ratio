@@ -33,7 +33,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v25";
+const VERSION_APP = "v26";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -1287,7 +1287,7 @@ function dlgApariencia(){
   const act=(window.paletaActual&&window.paletaActual())||"tinta", modo=temaActual()==="dark"?"oscuro":"claro";
   const P=window.PALETAS||{};
   return `<p class="hint">Todas se leen bien de día y de noche.</p>
-    <div class="paletas" role="group" aria-label="Paletas">${Object.entries(P).map(([id,p])=>{ const v=p[modo];
+    <div class="paletas" role="group" aria-label="Paletas" data-un-control>${Object.entries(P).map(([id,p])=>{ const v=p[modo];
       return `<button class="pal" data-act="paleta" data-v="${id}" aria-pressed="${id===act}"><span class="pal-m" aria-hidden="true"><i style="background:${v["--bg"]}"></i><i style="background:${v["--accent"]}"></i><i style="background:${v["--support"]}"></i><i style="background:${v["--ingreso"]}"></i></span><b>${esc(p.nombre)}</b></button>`; }).join("")}</div>`;
 }
 function dlgPresupuesto(){
