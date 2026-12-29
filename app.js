@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v34";
+const VERSION_APP = "v35";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -1728,16 +1728,17 @@ async function prepararImportacion(file){
 }
 // ---------- Leer el PDF de un crédito ----------
 async function prepararPDF(file){
-  toast("Leyendo el PDF…");
+  S.imp={leyendo:true}; S.dlg={kind:"importar"}; renderModal();
   let res=null;
   try{ const m=await import("./pdfcredito.js"); res=m.reconocerCredito(await m.textoPDF(await file.arrayBuffer())); }
-  catch(e){ console.error(e); toast(`No pude leer ese PDF: ${e.message||"formato desconocido"}.`); return; }
-  if(!res){ toast("No encontré un crédito en ese PDF. Sirve el resumen o el plan de pagos, con valor, cuotas y fechas."); return; }
+  catch(e){ console.error(e); S.imp=null; renderModal(); toast(`No pude leer ese PDF: ${e.message||"formato desconocido"}.`); return; }
+  if(!res){ S.imp=null; renderModal(); toast("No encontré un crédito en ese PDF. Sirve el resumen o el plan de pagos, con valor, cuotas y fechas."); return; }
   const cr=res.credito, dup=S.perfil.creditos.some(y=>Math.round(+y.valor)===cr.valor && y.primerPago===cr.primerPago);
   S.imp={nombre:file.name, R:{movs:[],ingresos:[],gastos:[],tarjetas:[],creditos:[{...cr,dup,det:res.detalle}],omitidas:[]}, sel:{creditos:!dup}};
   S.dlg={kind:"importar"}; renderModal();
 }
 function dlgImportar(){
+  if(S.imp&&S.imp.leyendo) return `<div class="imp-leyendo" role="status">${libra(64,"pensando","vivo")}<p><b>Leyendo el PDF…</b><br><span class="subtle">La primera vez tarda unos segundos.</span></p></div>`;
   if(!S.imp) return `<p class="hint">Acepto el <b>PDF de un crédito</b> (el resumen o el plan de pagos), <b>Excel (.xlsx)</b> o <b>CSV</b>. Busco tablas con encabezados como <b>Fecha, Descripción, Valor</b> (movimientos), <b>Nombre, Valor, Cada cuánto</b> (ingresos o gastos fijos) y tarjetas con <b>Saldo y Tasa</b>. También restauro una copia de la app (.json).</p>
     <input type="file" id="impFile" accept=".pdf,.xlsx,.csv,.json,.txt,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json" hidden>
     <div class="acciones"><button class="btn primary big" data-act="importarElegir">${ic("restaurar")} Elegir archivo</button></div>
