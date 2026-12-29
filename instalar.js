@@ -15,7 +15,9 @@ export async function instalarUnToque(){
   return false;
 }
 
-export const estaInstalada = () =>
+// Dentro de la app nativa (Android o iPhone, con Capacitor) ya está "instalada".
+export const NATIVA = !!(typeof window!=="undefined" && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+export const estaInstalada = () => NATIVA ||
   (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
 function marcarInstalada(){ try{ localStorage.setItem("pr:instalada", "1"); }catch(_){} }
 export const yaLaInstalo = () => { if(estaInstalada()){ marcarInstalada(); return true; } try{ return localStorage.getItem("pr:instalada") === "1"; }catch(_){ return false; } };

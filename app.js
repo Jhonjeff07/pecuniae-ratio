@@ -1,11 +1,11 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, reauthenticateWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, reauthenticateWithPopup, reauthenticateWithCredential, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc, waitForPendingWrites, terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { ahorroEn, proyectarAhorro, metaEstado, TIPOS_AHORRO, TIPOS_META, toDate, addMonths } from "./ahorros.js";
 import { abrirTeclado, cerrarTeclado, crearPin, pinCorrecto, tecladoAbierto, limpiarFallos, mensajeTeclado } from "./clave.js";
 import { interpretar, aprenderDe } from "./frase.js";
-import { NAVEGADORES, navegadorActual, puedeUnToque, instalarUnToque, estaInstalada, yaLaInstalo, esCelular } from "./instalar.js";
+import { NAVEGADORES, navegadorActual, puedeUnToque, instalarUnToque, estaInstalada, yaLaInstalo, esCelular, NATIVA } from "./instalar.js";
 import { prestamoEstado, venceEnMes, iso2t, addMonthsISO } from "./prestamos.js";
 import { mIdx, idxKey, daysIn, FREQ, factor, tasaMes, cardState, creditState, consejos, ordenPago, CLASES_ROTATIVAS, TIPOS_CUOTAS, cuotaNeta, tasaDesdeCuota } from "./engine.js";
 import { ic, icCat, IC_CAT, ponerSprite } from "./iconos.js";
@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v36";
+const VERSION_APP = "v37";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -161,6 +161,7 @@ async function cerrarSesionSegura(){
   try{ Object.keys(localStorage).filter(k=>k.startsWith("pr:copias:")||k==="pd:tab").forEach(k=>localStorage.removeItem(k)); }catch(_){}
   S.dlg=null; cerrarTeclado(true);
   try{ await signOut(auth); }catch(e){ console.error(e); }
+  if(NATIVA){ try{ await Nativo("FirebaseAuthentication").signOut(); }catch(_){} }
   try{ await terminate(db); await clearIndexedDbPersistence(db); }catch(e){ console.error(e); }
   try{ if("caches" in window){ for(const k of await caches.keys()) if(!k.startsWith("presupuesto-")) await caches.delete(k); } }catch(_){}
   location.reload();
@@ -249,7 +250,7 @@ function renderLogin(err){
   </div></div><div id="modal"></div>`;
   $("#vPriv").onclick = ()=>{ S.dlg={kind:"privacidad"}; renderModal(); };
   $("#gLogin").onclick = async ()=>{
-    try{ await signInWithPopup(auth, new GoogleAuthProvider()); }
+    try{ await entrarConGoogle(); }
     catch(e){
       console.error(e);
       const msg = e.code==="auth/popup-blocked" ? "Tu navegador bloqueó la ventana de Google. Permite ventanas emergentes para esta página e inténtalo de nuevo."
@@ -1666,7 +1667,7 @@ function pedirClave(){
 function olvideClave(){
   mensajeTeclado("Confirma con tu cuenta de Google…");
   // Se llama directo desde el toque, para que el navegador no bloquee la ventana de Google
-  reauthenticateWithPopup(auth.currentUser||S.user, new GoogleAuthProvider()).then(()=>{
+  confirmarConGoogle().then(()=>{
     limpiarFallos();
     flujoCrear(S.perfil.pin?S.perfil.pin.len:4, {obligatorio:true, titulo:"Crea tu nueva clave", listo:"Listo, tu clave nueva quedó activada."});
   }).catch(e=>{
@@ -2749,7 +2750,37 @@ document.addEventListener("keydown",e=>{
 // ---------- Siempre la última versión ----------
 // Al abrir, la app pide los archivos sin caché. Si sale una versión mientras está abierta:
 // recién abierta, se recarga sola; si ya la estás usando, te avisa con un botón para actualizar.
-if("serviceWorker" in navigator){
+// ---------- App nativa (Android / iPhone con Capacitor) ----------
+// El inicio de sesión usa la pantalla nativa de Google del teléfono; la app web sigue usando la ventana de Google.
+const Nativo = n => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[n]) || null;
+async function credencialNativa(){
+  const FA=Nativo("FirebaseAuthentication"); if(!FA) throw {code:"auth/native-missing"};
+  const r=await FA.signInWithGoogle({ skipNativeAuth:true });
+  const idToken=r && r.credential && r.credential.idToken; if(!idToken) throw {code:"auth/popup-closed-by-user"};
+  return GoogleAuthProvider.credential(idToken, r.credential.accessToken||null);
+}
+async function entrarConGoogle(){ return NATIVA ? signInWithCredential(auth, await credencialNativa()) : signInWithPopup(auth, new GoogleAuthProvider()); }
+function confirmarConGoogle(){ const u=auth.currentUser||S.user; return NATIVA ? credencialNativa().then(c=>reauthenticateWithCredential(u,c)) : reauthenticateWithPopup(u, new GoogleAuthProvider()); }
+function colorBarraNativa(){
+  const SB=Nativo("StatusBar"); if(!SB) return;
+  try{ const bg=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()||"#0F1A14"; const oscuro=temaActual()==="dark";
+    SB.setBackgroundColor({color:bg}).catch(()=>{}); SB.setStyle({style:oscuro?"DARK":"LIGHT"}).catch(()=>{}); }catch(_){}
+}
+if(NATIVA){
+  document.documentElement.classList.add("nativa");
+  const AppN=Nativo("App");
+  if(AppN) AppN.addListener("backButton", ()=>{
+    if(tecladoAbierto && tecladoAbierto()) return;
+    if(S.dlg || S.help || $("#modal .sheet")){ S.dlg=null; S.help=null; renderModal(); return; }
+    if(S.tab!=="hoy"){ irATab("hoy"); return; }
+    AppN.minimizeApp ? AppN.minimizeApp().catch(()=>AppN.exitApp()) : AppN.exitApp();
+  });
+  // Enlaces externos (calendario, ayuda): se abren en el navegador del teléfono
+  document.addEventListener("click", e=>{ const a=e.target.closest && e.target.closest('a[href^="http"]'); if(!a) return; const B=Nativo("Browser"); if(!B) return; e.preventDefault(); B.open({url:a.href}).catch(()=>{ window.open(a.href,"_blank"); }); }, true);
+  new MutationObserver(colorBarraNativa).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme","style","class"]});
+  setTimeout(colorBarraNativa, 300);
+}
+if("serviceWorker" in navigator && !NATIVA){
   const T0=Date.now(), habia=!!navigator.serviceWorker.controller; let usada=false, recargando=false;
   document.addEventListener("pointerdown",()=>{ usada=true; },{capture:true,once:true});
   window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
