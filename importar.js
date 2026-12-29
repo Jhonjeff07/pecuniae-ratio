@@ -19,8 +19,10 @@ function unzip(buf){
 async function inflar(ent){
   if(!ent) return null;
   if(ent.comp===0) return ent.data;
-  const r=new Blob([ent.data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(r).arrayBuffer());
+  // Se lee por partes y se corta si crece demasiado (protege contra "bombas zip").
+  const rd=new Blob([ent.data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(); const partes=[]; let total=0;
+  for(;;){ const {done,value}=await rd.read(); if(done) break; total+=value.length; if(total>MAX_DESCOMPRIMIDO){ try{ rd.cancel(); }catch(_){} throw new Error("tiene demasiados datos para leerlo"); } partes.push(value); }
+  const out=new Uint8Array(total); let o=0; for(const p of partes){ out.set(p,o); o+=p.length; } return out;
 }
 const xml = async (z,name) => { const d=await inflar(z[name]); return d ? new DOMParser().parseFromString(new TextDecoder().decode(d),"application/xml") : null; };
 const hijos = (el,tag) => el ? [...el.getElementsByTagName(tag)] : [];
@@ -29,12 +31,14 @@ const pad2 = n => String(n).padStart(2,"0");
 export const serialAFecha = s => { const d=new Date(Date.UTC(1899,11,30)+Math.round(s*86400000)); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth()+1)}-${pad2(d.getUTCDate())}`; };
 
 // ---------- Leer ----------
+export const MAX_ARCHIVO = 15*1024*1024, MAX_DESCOMPRIMIDO = 60*1024*1024, MAX_FILAS = 50000;
 export async function leerArchivo(file){
   const nombre=(file.name||"").toLowerCase();
-  if(nombre.endsWith(".csv")||nombre.endsWith(".txt")) return {tipo:"csv", hojas:[{nombre:file.name.replace(/\.[^.]+$/,""), filas:leerCSV(await file.text())}]};
+  if((file.size||0) > MAX_ARCHIVO) throw new Error("es muy grande (más de 15 MB)");
+  if(nombre.endsWith(".csv")||nombre.endsWith(".txt")) return {tipo:"csv", hojas:[{nombre:file.name.replace(/\.[^.]+$/,""), filas:leerCSV(await file.text()).slice(0,MAX_FILAS)}]};
   if(nombre.endsWith(".json")) return {tipo:"json", texto:await file.text()};
   if(nombre.endsWith(".xls")) throw new Error("es un Excel antiguo (.xls). Ábrelo en Excel y guárdalo como .xlsx");
-  return {tipo:"xlsx", hojas:await leerXLSX(await file.arrayBuffer())};
+  return {tipo:"xlsx", hojas:(await leerXLSX(await file.arrayBuffer())).map(h=>({...h, filas:h.filas.slice(0,MAX_FILAS)}))};
 }
 export async function leerXLSX(buf){
   const z=unzip(buf);

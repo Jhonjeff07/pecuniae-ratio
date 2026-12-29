@@ -1,7 +1,7 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, reauthenticateWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc, waitForPendingWrites, terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { ahorroEn, proyectarAhorro, metaEstado, TIPOS_AHORRO, TIPOS_META, toDate, addMonths } from "./ahorros.js";
 import { abrirTeclado, cerrarTeclado, crearPin, pinCorrecto, tecladoAbierto, limpiarFallos, mensajeTeclado } from "./clave.js";
 import { interpretar, aprenderDe } from "./frase.js";
@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v35";
+const VERSION_APP = "v36";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -62,22 +62,38 @@ const S = { pleg:{}, user:null, months:{}, perfil:null, cur:null, open:new Set()
 function blankMonth(k){
   return { v:3, mes:k, metaAhorroPct:0, ingresos:[], gastos:[], ahorros:[], movs:[] };
 }
+// Defensa: datos con forma rara (una copia manipulada, un error de red) no deben tumbar la app.
+const PELIGROSAS = new Set(["__proto__","constructor","prototype"]);
+function limpio(o, prof=0){
+  if(Array.isArray(o)) return o.filter(x=>x!==undefined).map(x=>limpio(x,prof+1));
+  if(o && typeof o==="object"){ if(prof>12) return {}; const r={}; for(const k of Object.keys(o)) if(!PELIGROSAS.has(k)) r[k]=limpio(o[k],prof+1); return r; }
+  if(typeof o==="string" && o.length>5000) return o.slice(0,5000);
+  return o;
+}
+const lista = v => Array.isArray(v) ? v.filter(x=>x && typeof x==="object" && !Array.isArray(x)) : [];
+const objeto = v => v && typeof v==="object" && !Array.isArray(v) ? v : {};
 function normalize(m){
+  m = limpio(objeto(m));
   const b = blankMonth(m.mes);
   for(const k of Object.keys(b)) if(m[k]==null) m[k]=b[k];
+  for(const k of Object.keys(b)) if(Array.isArray(b[k])) m[k]=lista(m[k]);
   delete m.tarjetas; delete m.deudas;
   return m;
 }
 // Tarjetas, créditos y pagos viven en un documento aparte, porque duran varios meses.
 function blankPerfil(){ return { v:5, inicio: thisMonth(), tarjetas:[], creditos:[], pagos:[], ahorros:[], metas:[], prestamos:[], guia:null, topes:{}, privacidad:null, pin:null, repetidos:[], planDeudas:{extra:0,estrategia:"avalancha"} }; }
 function normalizePerfil(p){
+  p = limpio(objeto(p));
   const mig = p.ahorros==null;
   const b=blankPerfil(); for(const k of Object.keys(b)) if(p[k]==null) p[k]=b[k];
+  for(const k of Object.keys(b)) if(Array.isArray(b[k])) p[k]=lista(p[k]);
+  p.topes=objeto(p.topes); p.planDeudas=objeto(p.planDeudas);
+  if(p.pin!=null && (typeof p.pin!=="object" || typeof p.pin.hash!=="string")) p.pin=null;
   if(mig){ migrarAhorros(p); S.migrado=true; }
   p.ahorros.forEach(a=>{ if(!Array.isArray(a.movs)) a.movs=[]; });
   if(!Array.isArray(p.prestamos)) p.prestamos=[];
   p.prestamos.forEach(x=>{ if(!Array.isArray(x.pagos)) x.pagos=[]; });
-  p.tarjetas.forEach(t=>{ if(!Array.isArray(t.compras)) t.compras=[]; if(!t.minReal) t.minReal={}; });
+  p.tarjetas.forEach(t=>{ t.compras=lista(t.compras); t.minReal=objeto(t.minReal); });
   return p;
 }
 // Versión anterior: los ahorros vivían dentro de cada mes. Se pasan una sola vez a la lista nueva.
@@ -133,11 +149,30 @@ function save(k){
   setStatus("Guardando…");
   pending.set(key, setTimeout(()=>flush(key), 1200));
 }
+// Cerrar sesión borra de este dispositivo tus datos guardados (siguen seguros en tu cuenta),
+// para que otra persona que use este celular o computador no los pueda ver.
+async function cerrarSesionSegura(){
+  flushAll();
+  if(!navigator.onLine){ toast("Estás sin internet. Conéctate antes de cerrar sesión para que se suban tus últimos cambios."); return; }
+  setStatus("Cerrando sesión…");
+  try{ await Promise.race([waitForPendingWrites(db), new Promise((_,r)=>setTimeout(()=>r(new Error("lento")),15000))]); }
+  catch(_){ toast("Aún no se suben tus últimos cambios. Espera un momento y vuelve a intentarlo."); setStatus("Guardando…"); return; }
+  const uidv=S.user&&S.user.uid;
+  try{ Object.keys(localStorage).filter(k=>k.startsWith("pr:copias:")||k==="pd:tab").forEach(k=>localStorage.removeItem(k)); }catch(_){}
+  S.dlg=null; cerrarTeclado(true);
+  try{ await signOut(auth); }catch(e){ console.error(e); }
+  try{ await terminate(db); await clearIndexedDbPersistence(db); }catch(e){ console.error(e); }
+  try{ if("caches" in window){ for(const k of await caches.keys()) if(!k.startsWith("presupuesto-")) await caches.delete(k); } }catch(_){}
+  location.reload();
+}
+const LIMITE_DOC = 950*1024;   // Firestore guarda hasta 1 MB por documento
+const tamDoc = o => new Blob([JSON.stringify(o)]).size;
 function flush(key){
   pending.delete(key);
   const src = key==="perfil" ? S.perfil : S.months[key];
   if(!src) return;
   const body = JSON.parse(JSON.stringify(src));
+  if(tamDoc(body) > LIMITE_DOC){ setStatus("No se pudo guardar: hay demasiados datos en un solo mes"); toast(`${key==="perfil"?"Tus deudas y ahorros tienen":monthName(key)+" tiene"} demasiados datos para guardarse en la nube. Borra algunos movimientos.`); return; }
   if(!navigator.onLine) setStatus("Sin internet: guardado en este dispositivo, se sube al volver la conexión");
   chains[key] = (chains[key]||Promise.resolve()).then(()=> setDoc(monthDoc(key), body)
     .then(()=>{ if(!pending.size) setStatus("Guardado"); })
@@ -145,6 +180,7 @@ function flush(key){
 }
 function flushAll(){ for(const k of [...pending.keys()]){ clearTimeout(pending.get(k)); flush(k); } }
 window.addEventListener("pagehide", flushAll);
+document.addEventListener("click", e=>{ if(e.target.closest && e.target.closest('.bienvenida [data-act="recargar"]')) location.reload(); });
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") flushAll(); });
 
 async function loadMonths(){
@@ -171,7 +207,7 @@ if(!configured){
     if(lt && lt.firstChild) lt.firstChild.nodeValue="Abriendo tus cuentas…";
     else $("#root").innerHTML = LOADER;
     try{ await loadMonths(); }
-    catch(e){ console.error(e); $("#root").innerHTML = `<div class="screen bienvenida"><div class="login"><img class="logo" src="${LOGO}" alt=""><h1>No se pudieron cargar tus datos</h1><p class="fine" style="margin:12px 0 20px">Revisa tu conexión y vuelve a intentar. Si publicaste la app, revisa que las reglas de Firestore estén publicadas.</p><button class="gbtn" onclick="location.reload()">Volver a intentar</button></div></div>`; return; }
+    catch(e){ console.error(e); $("#root").innerHTML = `<div class="screen bienvenida"><div class="login"><img class="logo" src="${LOGO}" alt=""><h1>No se pudieron cargar tus datos</h1><p class="fine" style="margin:12px 0 20px">Revisa tu conexión y vuelve a intentar. Si publicaste la app, revisa que las reglas de Firestore estén publicadas.</p><button class="gbtn" data-act="recargar">Volver a intentar</button></div></div>`; return; }
     if(!Object.keys(S.months).length){ const k=thisMonth(); S.months[k]=blankMonth(k); save(k); }
     if(!S.perfil){ S.perfil=blankPerfil(); const ks0=Object.keys(S.months).sort(); S.perfil.inicio=ks0[0];
       // Cuenta nueva: aceptó el aviso al entrar con Google en la pantalla de inicio
@@ -1523,7 +1559,7 @@ function dlgDatos(){
     <button class="aj-f" data-act="importar">${ic("restaurar")}<span>Importar datos<small>Desde Excel, CSV o una copia de la app</small></span></button>
     <button class="aj-f" data-act="copias">${ic("copia")}<span>Copias de seguridad<small>${copiasAuto().length?`Automáticas: ${copiasAuto().length}, la última del ${fechaCorta(copiasAuto()[0].fecha)}`:"Descargar o volver a una copia"}</small></span></button>
     <button class="aj-f" data-act="privacidad">${ic("privacidad")}<span>Aviso de privacidad</span></button>
-    <button class="aj-f" data-act="logout">${ic("salir")}<span>Cerrar sesión</span></button>
+    <button class="aj-f" data-act="logout">${ic("salir")}<span>Cerrar sesión<small>Borra tus datos de este dispositivo; siguen en tu cuenta</small></span></button>
     <button class="aj-f peligro" data-act="delAll">${ic("borrar")}<span>${S.confirmAll?"Toca otra vez: se borra todo":"Borrar todos mis datos"}<small>No se puede deshacer</small></span></button>`;
 }
 function dlgAyudas(){
@@ -1728,6 +1764,7 @@ async function prepararImportacion(file){
 }
 // ---------- Leer el PDF de un crédito ----------
 async function prepararPDF(file){
+  if((file.size||0) > 25*1024*1024){ toast("Ese PDF es muy grande (más de 25 MB)."); return; }
   S.imp={leyendo:true}; S.dlg={kind:"importar"}; renderModal();
   let res=null;
   try{ const m=await import("./pdfcredito.js"); res=m.reconocerCredito(await m.textoPDF(await file.arrayBuffer())); }
@@ -1773,6 +1810,9 @@ function aplicarImportacion(){
   const {R,sel}=S.imp, mk=thisMonth(), hechos=[]; const nuevo=g=>sel[g]?R[g].filter(x=>!x.dup&&!x.nota):[];
   const tarjPorNombre = n => { const t=S.perfil.tarjetas.find(y=>n && parecido(y.nombre,n)); return t?t.id:"efectivo"; };
   const ms=nuevo("movs");
+  { const porMes={}; ms.forEach(x=>{ const k=x.fecha.slice(0,7); porMes[k]=(porMes[k]||0)+tamDoc({id:"x".repeat(9),...x})+40; });
+    const lleno=Object.entries(porMes).find(([k,b])=>b+(S.months[k]?tamDoc(S.months[k]):2000)>LIMITE_DOC);
+    if(lleno){ toast(`${cap(monthName(lleno[0]))} quedaría con demasiados movimientos para guardarse. Divide el archivo o quita filas y vuelve a intentarlo.`); return; } }
   ms.forEach(x=>{ const k=x.fecha.slice(0,7), md=crearMesPara(k);
     const cat = x.tipo==="ingreso" ? (CAT_ING.includes(x.cat)?x.cat:"Otro") : x.tipo==="hormiga" ? (CAT_HORMIGA.includes(x.cat)?x.cat:"Otro") : (CAT_MOV.includes(x.cat)?x.cat:(CAT_MOV.find(c=>norm(c)===norm(x.cat))||"Otros"));
     md.movs.push({id:uid(),fecha:x.fecha,tipo:x.tipo,monto:x.monto,desc:x.desc,cat,medio:x.tipo==="ingreso"?"efectivo":tarjPorNombre(x.medio)}); save(k); });
@@ -2297,6 +2337,7 @@ async function accionesNuevas(act,b,e,m){
   switch(act){
     case "unfold": ocultarToast(); S.open.add(b.dataset.id); render(); setTimeout(()=>{ const el=document.querySelector(`[data-fold="${CSS.escape(b.dataset.id)}"]`); if(el) el.scrollIntoView({block:"nearest"}); },0); return true;
     case "fold": S.open.delete(b.dataset.id); if(b.dataset.id.startsWith("r:")) generarRepetidos(); render(); if(S.repAviso){ toast(S.repAviso); S.repAviso=null; } else confirmSaved(b.dataset.l||"Guardado"); return true;
+    case "recargar": location.reload(); return true;
     case "nvOk": versionVista(); S.dlg=null; if(S.perfil){ S.perfil.novedades=NOVEDADES_ID; savePerfil(); } render(); toast("¡Disfrútala! Libra te espera arriba si necesitas algo."); return true;
     case "libra": { const sv=b.querySelector(".libra"); if(sv){ sv.classList.remove("salta"); void sv.getBoundingClientRect(); sv.classList.add("salta"); } } S.help=null; S.dlg={kind:"libra"}; if(!S.perfil.libraVisto){ S.perfil.libraVisto=todayISO(); savePerfil(); } renderModal(); return true;
     case "estrategia": S.perfil.planDeudas={...(S.perfil.planDeudas||{}), estrategia:b.dataset.v==="bola"?"bola":"avalancha"}; S.pleg.plan=true; savePerfil(); render(); return true;
@@ -2379,7 +2420,7 @@ async function accionesNuevas(act,b,e,m){
     case "claveCambiar": S.dlg=null; renderModal(); verificarYLuego("Ingresa tu clave actual", ()=>{ S.dlg={kind:"clave",cambiando:true}; renderModal(); }); return true;
     case "claveQuitar": S.dlg=null; renderModal(); verificarYLuego("Ingresa tu clave para quitarla", ()=>{ S.perfil.pin=null; savePerfil(); render(); toast("Quitaste la clave. La app abre sin pedirla."); }); return true;
     case "privAcepto": S.perfil.privacidad={acepto:true,fecha:todayISO(),version:1,como:"aviso"}; savePerfil(); S.dlg=null; renderModal(); toast("Gracias. El aviso está en Ajustes, Tus datos."); return true;
-    case "privNo": flushAll(); S.dlg=null; S.menu=false; await signOut(auth); return true;
+    case "privNo": S.dlg=null; S.menu=false; await cerrarSesionSegura(); return true;
     case "privacidad": S.help=null; S.dlg={kind:"privacidad"}; renderModal(); return true;
     case "cal": S.help=null; S.dlg={kind:"calendario"}; renderModal(); return true;
     case "calTodo": { const evs=eventosCalendario(); if(!evs.length) return true; if(!S.perfil.calUsado){ S.perfil.calUsado=todayISO(); savePerfil(); } descargarArchivo("pagos-pecuniae-ratio.ics", icsTexto(evs), "text/calendar;charset=utf-8"); toast(`Descargaste ${evs.length} fecha${evs.length===1?"":"s"}. Ábrelo para agregarlas a tu calendario.`); return true; }
@@ -2478,7 +2519,7 @@ document.addEventListener("click",async e=>{
   if(tabBtn && !S.guia){ irATab(tabBtn.dataset.tab); return; }
   const b = e.target.closest("[data-act]"); if(!b) return;
   const act=b.dataset.act, m=M();
-  if(act==="logout"){ flushAll(); S.dlg=null; cerrarTeclado(true); await signOut(auth); return; }
+  if(act==="logout"){ await cerrarSesionSegura(); return; }
   if(act==="delAll"){
     if(!S.confirmAll){ S.confirmAll=true; renderModal(); return; }
     for(const k of [...Object.keys(S.months),"perfil"]){ clearTimeout(pending.get(k)); pending.delete(k); try{ await deleteDoc(monthDoc(k)); }catch(err){ console.error(err); } }
