@@ -131,7 +131,7 @@ function simCredit(cr, ctx, upto, plan) {
     const SEG = B > 0.5 ? seguro : 0;
     const MORA = prev ? Math.max(0, prev.MIN - prev.P) : 0;
     const prog = it.act(X) ? (cuotaReal > 0 ? cuotaReal : it.cuota(X)) : 0;
-    const MIN = X > it.fin ? B + INT + SEG : Math.min(B + INT + SEG, prog + SEG + MORA);
+    const MIN = X >= it.fin ? B + INT + SEG : Math.min(B + INT + SEG, prog + SEG + MORA); // la última cuota salda lo que quede (redondeos)
     const NEW = it.buy === X ? it.V : 0;
     const pg = pagosMes(cr.id, ctx, X);
     const P = X < ctx.cur ? pg.total : (X === ctx.cur ? Math.max(pg.total, MIN) : MIN + plan);
@@ -149,18 +149,19 @@ function desglose(rows, r, M, ctx) {
   return { pagoInteres: d.aInt, pagoCargos: d.aCar, pagoCapital: d.aCap, abonoExtra: r && M <= ctx.cur ? Math.max(0, d.P - r.MIN) : 0, capitalTotal: capTotal };
 }
 // Cuándo terminas y cuánto pagas de intereses desde el mes M (sin contar cargos nuevos del mes)
-function proyeccion(rows, M) {
+function proyeccion(rows, M, credito) {
   let intereses = 0, fin = null;
   for (const r of rows) {
     if (r.X < M) continue;
     if (r.X > M) intereses += r.INT;
-    if (r.B - r.NEW <= 0.5 && r.X >= M) { fin = r.X; break; }
+    // En un crédito el desembolso (NEW) es la deuda misma: termina cuando el saldo llega a cero.
+    if ((credito ? r.B : r.B - r.NEW) <= 0.5 && r.X >= M) { fin = r.X; break; }
   }
   return { fin, intereses, meses: fin === null ? null : fin - M };
 }
 
-function evaluar(base, conPlan, M, plan) {
-  const sin = proyeccion(base.rows, M), con = plan > 0 ? proyeccion(conPlan.rows, M) : null;
+function evaluar(base, conPlan, M, plan, credito) {
+  const sin = proyeccion(base.rows, M, credito), con = plan > 0 ? proyeccion(conPlan.rows, M, credito) : null;
   return { sin, con, ahorro: con ? Math.max(0, sin.intereses - con.intereses) : 0, mesesMenos: con && sin.fin !== null && con.fin !== null ? sin.fin - con.fin : 0 };
 }
 function estadoPago(r, M, cur) {
@@ -216,7 +217,7 @@ export function creditState(cr, ctx, M) {
   else if (r && r.B0 <= 0.5 && r.NEW <= 0.5) estadoDeuda = "cerrado";
   else if (r && (M === ctx.cur ? r.Bhoy : r.B) <= 0.5) estadoDeuda = "pagado";
   else estadoDeuda = "activo";
-  const ev = evaluar(base, withPlan, M, plan);
+  const ev = evaluar(base, withPlan, M, plan, true);
   const cuotaN = M - it.start + 1;
   return {
     ...desglose(rows, r, M, ctx), cargos: creditoCargos(cr), cuotaNeta: cuotaNeta(cr),

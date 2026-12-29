@@ -748,3 +748,4 @@ details.mas>summary small{white-space:normal;overflow:visible}
   #app.columnas>*{break-inside:avoid;page-break-inside:avoid}
   #app.columnas>section.panel,#app.columnas>details.plegable,#app.columnas>.aviso{display:block;margin-top:0}
 }
+.nv-antes{max-width:420px;margin:10px 0 0;font-size:.875rem}

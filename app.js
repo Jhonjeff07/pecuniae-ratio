@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v33";
+const VERSION_APP = "v34";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -361,7 +361,7 @@ function alertaHoy(m,c){
   if(c.ingresos===0 && c.compromisos===0) return "";
   const al=(cls,icn,txt)=>`<p class="alerta ${cls}" role="note">${ic(icn)}<span>${txt}</span></p>`;
   const topes=alertasTopes(m), tb=topes.find(a=>a.nivel==="bad"), tw=topes.find(a=>a.nivel==="warn");
-  if(c.atrasos.length) return al("bad","alerta",`Tienes pagos atrasados: ${c.atrasos.map(o=>esc(o.n||"sin nombre")).join(", ")}.`);
+  if(c.atrasos.length) return al("bad","alerta",`Pagos atrasados: ${c.atrasos.map(o=>esc(o.n||"sin nombre")).join(", ")}.`);
   if(c.libre<0) return al("bad","alerta",`Tus compromisos superan lo que entra por <b class="num">${money(-c.libre)}</b>. Baja algún gasto o anota un ingreso.`);
   if(tb) return al("bad","tope",`Te pasaste del tope de ${esc(tb.cat)}: llevas <b class="num">${money(tb.v)}</b> de ${money(tb.t)}.`);
   if(c.estado==="actual" && c.proyGasto>c.libre+0.5) return al("","reloj",`A este ritmo gastarías <b class="num">${money(c.proyGasto-c.libre)}</b> más de lo que tienes libre.`);
@@ -425,7 +425,7 @@ function vHoy(m,c){
     <section class="panel">
       <div class="listhead"><h2>Movimientos</h2></div>
       ${movList(m,movs.slice(0,3))}
-      ${movs.length?`<button class="btn ghost small vertodos" data-act="verTodosMovs">${movs.length>3?`Ver los ${movs.length}`:"Ver y editar"}</button>`:""}
+      ${movs.length?`<button class="btn ghost small vertodos" data-act="verTodosMovs">${movs.length>3?`Todos (${movs.length})`:"Ver y editar"}</button>`:""}
     </section>
     ${detalleMes(m,c)}</div></div>`;
 }
@@ -479,7 +479,7 @@ function vPagos(m,c){
     <div class="listhead"><h2>Por pagar</h2><b class="num ${totPend>0.5?"c-gasto":"c-ingreso"}">${money(totPend)}</b></div>
     ${pend.length?`<p class="subtle" style="margin:-4px 0 10px">Disponible: <b class="num">${money(disp)}</b>.${deslizo?"":" Desliza a la izquierda al pagar."}</p>
       <div class="pg-l">${ver.map(fila).join("")}</div>
-      ${pend.length>N?`<button class="btn ghost small vertodos" data-act="verTodosPagos" aria-expanded="${!!S.verTodosPagos}">${S.verTodosPagos?"Ver menos":`Ver los ${pend.length}`}</button>`:""}`
+      ${pend.length>N?`<button class="btn ghost small vertodos" data-act="verTodosPagos" aria-expanded="${!!S.verTodosPagos}">${S.verTodosPagos?"Ver menos":`Todos (${pend.length})`}</button>`:""}`
       :vacio("laurel",`Pagaste todo lo de ${MESES[+m.mes.slice(5)-1]}.`)}
     ${hechos.length?`<details class="pg-hechos" ${S.verPagados?"open":""}><summary>Ya pagados (${hechos.length})</summary><div class="pg-l">${hechos.map(fila).join("")}</div></details>`:""}
   </section>`;
@@ -915,7 +915,7 @@ function vTarjetas(m,c){
         ${t.nombre?"":`<input aria-label="Nombre de la tarjeta" data-b="tarjetas|${t.id}|nombre|text" value="" placeholder="Nombre, ej: Banco 1234">`}
         <button class="icon-btn" data-act="del" data-c="tarjetas" data-id="${t.id}" aria-label="Borrar tarjeta">${ic("borrar")}</button>
       </div>
-      <details class="mas"><summary>Datos de la tarjeta <small>${t.tasa!==""&&t.tasa!=null?`tasa ${esc(String(t.tasa))}% ${t.tipoTasa==="MV"?"M.V.":"E.A."}`:`<span class="warnc">falta la tasa</span>`}</small></summary>
+      <details class="mas"><summary>Datos de la tarjeta <small>${t.tasa!==""&&t.tasa!=null?`tasa ${esc(String(t.tasa).replace(".",","))}% ${t.tipoTasa==="MV"?"M.V.":"E.A."}`:`<span class="warnc">falta la tasa</span>`}</small></summary>
       <div class="row r-tar">
         ${t.nombre?tIn("tarjetas",t.id,"nombre",t.nombre,"Nombre"):""}
         ${mIn("tarjetas",t.id,"cupo",t.cupo,"Cupo total")}
@@ -998,7 +998,7 @@ function vCreditos(m,c){
   const list = S.perfil.creditos.map((cr,ix)=>{
     const k=c.cc[ix], it=k.item, kk=M-it.start;
     const n = kk<0?`Primera cuota en ${monthLabel(it.start)}`:(kk>=it.n?"Plan de cuotas terminado":`Cuota ${kk+1} de ${it.n}`);
-    return fold("c:"+cr.id, sumRow(esc(cr.nombre||"Crédito sin nombre"), junto(esc(cr.tipo||"Crédito"), `cuota ${money(k.min)}${+cr.diaPago?` el ${+cr.diaPago}`:""}`), `${money(k.deuda)}<small>debes</small>`, estadoBadge(k)), `<div class="card">
+    return fold("c:"+cr.id, sumRow(esc(cr.nombre||"Crédito sin nombre"), junto(esc(cr.tipo||"Crédito"), k.estadoDeuda==="noempieza"||(k.min<=0.5&&k.deuda>0.5&&(cr.primerPago||"").slice(0,7)>S.cur) ? `primera cuota ${money(+cr.cuotaReal||k.item.cuota(k.item.start))} el ${fechaCorta(cr.primerPago)}` : `cuota ${money(k.min)}${+cr.diaPago?` el ${+cr.diaPago}`:""}`), `${money(k.deuda)}<small>debes</small>`, estadoBadge(k)), `<div class="card">
       <div class="card-h">
         ${cr.nombre?"":`<input aria-label="Nombre del crédito" data-b="creditos|${cr.id}|nombre|text" value="" placeholder="Acreedor, ej: crédito celular">`}
         <button class="icon-btn" data-act="del" data-c="creditos" data-id="${cr.id}" aria-label="Borrar crédito">${ic("borrar")}</button>
@@ -1006,7 +1006,7 @@ function vCreditos(m,c){
       <div class="row r-tar">
         ${mIn("creditos",cr.id,"cuotaReal",cr.cuotaReal||"","Pagas cada mes")}
       </div>
-      <details class="mas"><summary>Datos del crédito <small>${cr.tasa!==""&&cr.tasa!=null?`tasa ${esc(String(cr.tasa))}% ${cr.tipoTasa==="MV"?"M.V.":"E.A."}`:(+cr.cuotaReal>0?"tasa calculada con tu cuota":`<span class="warnc">tasa y cargos</span>`)}</small></summary>
+      <details class="mas"><summary>Datos del crédito <small>${cr.tasa!==""&&cr.tasa!=null?`tasa ${esc(String(cr.tasa).replace(".",","))}% ${cr.tipoTasa==="MV"?"M.V.":"E.A."}`:(+cr.cuotaReal>0?"tasa calculada con tu cuota":`<span class="warnc">tasa y cargos</span>`)}</small></summary>
       <div class="row r-tar">
         ${cr.nombre?tIn("creditos",cr.id,"nombre",cr.nombre,"Nombre"):""}
         ${nIn("creditos",cr.id,"diaPago",cr.diaPago,"Día de pago","Ej: 5")}
@@ -1044,7 +1044,7 @@ function vCreditos(m,c){
     <div class="listhead"><h2>Créditos</h2><b class="num doble">${money(sum(c.cc,x=>x.deuda))}</b></div>
     <p class="hint">Préstamos de banco o almacén que pagas en cuotas fijas.</p>
     <div class="rows">${list || vacio("balanza","No tienes créditos. Así se mantiene la balanza.")}</div>
-    <div class="acciones"><button class="btn" data-act="add" data-c="creditos">${ic("sumar")} Agregar crédito</button></div>
+    <div class="acciones"><button class="btn" data-act="add" data-c="creditos">${ic("sumar")} Agregar crédito</button><button class="btn ghost" data-act="leerPDF">${ic("restaurar")} Desde el PDF</button></div>
   </section>${resumenDeudas(c)}`;
 }
 const fmtF = t => { const d=new Date(t); return `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]} de ${d.getUTCFullYear()}`; };
@@ -1410,7 +1410,7 @@ const AYUDA = [
  {id:"clave", t:"Clave de acceso", h:`<p>Es opcional. En Ajustes, <b>Clave y recordatorios</b>: ahí la pones, la cambias o la quitas. Elige 4 o 6 números.</p><ul><li>Te la pido al abrir la app y si la dejas más de ${MIN_FUERA} minutos sin usar.</li><li>¿La olvidaste? Confirma con tu cuenta de Google y crea otra. Tus datos no se tocan.</li></ul><p>No se guarda tal cual: solo un código cifrado.</p>`},
  {id:"instalar", t:"Tener la app como ícono", h:`<p>En Ajustes, Clave y recordatorios, toca <b>Instalar en mi celular</b>: te muestro el paso a paso de tu navegador. Entras con la misma cuenta de Google.</p>`},
  {id:"copia", t:"Copia de seguridad", h:`<p>Tus datos ya están en tu cuenta. La copia es por si borras algo sin querer: Ajustes, Tus datos, <b>Descargar copia</b>. Para volver a ella, toca <b>Importar datos</b> y elige ese archivo.</p>`},
- {id:"importar", t:"Importar y exportar con Excel", h:`<p>En Ajustes, Tus datos:</p><ul><li><b>Exportar a Excel</b> descarga tus movimientos, ingresos y gastos fijos, tarjetas y el resumen de cada mes.</li><li><b>Importar datos</b> lee un Excel (.xlsx) o un CSV. Busco tablas con encabezados como <b>Fecha, Descripción, Valor</b> (movimientos), <b>Nombre, Valor, Cada cuánto</b> o <b>Pago, Vence, Valor</b> (fijos) y tarjetas con <b>Saldo y Tasa</b>.</li></ul><p>Antes de guardar te muestro qué encontré. Lo que ya tienes se omite, y no se borra nada. Si no sabes cómo armar el archivo, descarga la plantilla desde la misma hoja.</p>`},
+ {id:"importar", t:"Importar con PDF o Excel", h:`<p><b>El PDF de un crédito</b> (Sistecrédito, Addi, tu banco, un almacén): en Deudas, Créditos, toca <b>Desde el PDF</b>. Leo el valor, las cuotas, la tasa, las fechas y lo que cobran de aval o seguro. Te lo muestro antes de guardar y el PDF no sale de tu celular.</p><p>En Ajustes, Tus datos:</p><ul><li><b>Exportar a Excel</b> descarga tus movimientos, ingresos y gastos fijos, tarjetas y el resumen de cada mes.</li><li><b>Importar datos</b> lee un Excel (.xlsx) o un CSV. Busco tablas con encabezados como <b>Fecha, Descripción, Valor</b> (movimientos), <b>Nombre, Valor, Cada cuánto</b> o <b>Pago, Vence, Valor</b> (fijos) y tarjetas con <b>Saldo y Tasa</b>.</li></ul><p>Antes de guardar te muestro qué encontré. Lo que ya tienes se omite, y no se borra nada. Si no sabes cómo armar el archivo, descarga la plantilla desde la misma hoja.</p>`},
  {id:"plan", t:"Plan para salir de deudas", h:`<p>En Deudas, abre <b>Plan para salir de deudas</b>. Siempre pagas el mínimo de todas; lo de más va a una sola deuda a la vez:</p><ul><li><b>Más interés primero</b> (avalancha): pagas menos intereses en total.</li><li><b>Más pequeña primero</b> (bola de nieve): cierras deudas más rápido y te motiva.</li></ul><p>Cuando cierras una, lo que pagabas en ella pasa a la siguiente. La gráfica compara pagar solo el mínimo con tu plan.</p>`},
  {id:"repetidos", t:"Lo que se anota solo", h:`<p>Para lo que pasa seguido, como lo que te entra de Didi cada día o el pasaje. En Cuentas, Ingresos o Egresos, abre <b>Se anotan solos</b> y di cuánto y cada cuánto.</p><p>Cada día que abres la app lo anoto en tus movimientos (hasta 2 meses atrás). Si un día no pasó o fue otro valor, bórralo o cámbialo en Movimientos.</p>`},
  {id:"emergencia", t:"Fondo de emergencia", h:`<p>Es plata guardada para una urgencia: perder el trabajo, una enfermedad, un daño en la casa. Lo recomendable es tener <b>3 meses de tus gastos</b> y, con el tiempo, 6.</p><p>En Ahorro, Metas, toca <b>Crear mi fondo</b>: lo calculo con tus gastos fijos, tus deudas y lo que gastas en el día a día. Guárdalo en una cuenta que puedas sacar rápido.</p>`},
@@ -1714,9 +1714,10 @@ function hojasExport(plantilla){
 }
 const parecido = (a,b) => { a=norm(a); b=norm(b); return !!a && !!b && (a===b || (a.length>=4 && b.includes(a)) || (b.length>=4 && a.includes(b))); };
 async function prepararImportacion(file){
+  if(/\.pdf$/i.test(file.name||"") || file.type==="application/pdf") return prepararPDF(file);
   let r; try{ r=await leerArchivo(file); }catch(e){ console.error(e); toast(`No pude leer ese archivo: ${e.message||"formato desconocido"}.`); return; }
   if(r.tipo==="json"){ S.dlg=null; renderModal(); leerCopiaTexto(r.texto); return; }
-  const R=reconocer(r.hojas), mk=thisMonth(), mm=S.months[mk]||{ingresos:[],gastos:[],movs:[]};
+  const R=reconocer(r.hojas); R.creditos=[]; const mk=thisMonth(), mm=S.months[mk]||{ingresos:[],gastos:[],movs:[]};
   R.movs.forEach(x=>{ const md=S.months[x.fecha.slice(0,7)]; x.dup=!!md && md.movs.some(y=>y.fecha===x.fecha && Math.round(+y.monto)===x.monto && norm(y.desc)===norm(x.desc)); });
   R.ingresos.forEach(x=>{ x.dup=mm.ingresos.some(y=>parecido(y.nombre,x.nombre)); });
   R.gastos.forEach(x=>{ x.dup=mm.gastos.some(y=>parecido(y.nombre,x.nombre)); });
@@ -1725,9 +1726,20 @@ async function prepararImportacion(file){
   S.imp={nombre:file.name, R, sel:{movs:n("movs")>0, ingresos:n("ingresos")>0, gastos:n("gastos")>0, tarjetas:n("tarjetas")>0}};
   renderModal();
 }
+// ---------- Leer el PDF de un crédito ----------
+async function prepararPDF(file){
+  toast("Leyendo el PDF…");
+  let res=null;
+  try{ const m=await import("./pdfcredito.js"); res=m.reconocerCredito(await m.textoPDF(await file.arrayBuffer())); }
+  catch(e){ console.error(e); toast(`No pude leer ese PDF: ${e.message||"formato desconocido"}.`); return; }
+  if(!res){ toast("No encontré un crédito en ese PDF. Sirve el resumen o el plan de pagos, con valor, cuotas y fechas."); return; }
+  const cr=res.credito, dup=S.perfil.creditos.some(y=>Math.round(+y.valor)===cr.valor && y.primerPago===cr.primerPago);
+  S.imp={nombre:file.name, R:{movs:[],ingresos:[],gastos:[],tarjetas:[],creditos:[{...cr,dup,det:res.detalle}],omitidas:[]}, sel:{creditos:!dup}};
+  S.dlg={kind:"importar"}; renderModal();
+}
 function dlgImportar(){
-  if(!S.imp) return `<p class="hint">Acepto <b>Excel (.xlsx)</b> o <b>CSV</b>. Busco tablas con encabezados como <b>Fecha, Descripción, Valor</b> (movimientos), <b>Nombre, Valor, Cada cuánto</b> (ingresos o gastos fijos) y tarjetas con <b>Saldo y Tasa</b>. También restauro una copia de la app (.json).</p>
-    <input type="file" id="impFile" accept=".xlsx,.csv,.json,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json" hidden>
+  if(!S.imp) return `<p class="hint">Acepto el <b>PDF de un crédito</b> (el resumen o el plan de pagos), <b>Excel (.xlsx)</b> o <b>CSV</b>. Busco tablas con encabezados como <b>Fecha, Descripción, Valor</b> (movimientos), <b>Nombre, Valor, Cada cuánto</b> (ingresos o gastos fijos) y tarjetas con <b>Saldo y Tasa</b>. También restauro una copia de la app (.json).</p>
+    <input type="file" id="impFile" accept=".pdf,.xlsx,.csv,.json,.txt,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json" hidden>
     <div class="acciones"><button class="btn primary big" data-act="importarElegir">${ic("restaurar")} Elegir archivo</button></div>
     <p class="subtle" style="margin-top:14px">¿No sabes cómo organizarlo? Descarga la plantilla, llénala y súbela.</p>
     <div class="acciones"><button class="btn" data-act="plantillaXlsx">${ic("tabla")} Descargar plantilla</button></div>`;
@@ -1735,9 +1747,10 @@ function dlgImportar(){
   const G=[["movs","movimiento","movimientos",x=>`${fechaMini(x.fecha)}, ${esc(x.desc)}: ${x.tipo==="ingreso"?"+":"−"}${money(x.monto)}`],
     ["ingresos","ingreso fijo","ingresos fijos",x=>`${esc(x.nombre)}: ${money(x.monto)} ${FREQ_TXT(x.frec)}`],
     ["gastos","gasto fijo","gastos fijos",x=>`${esc(x.nombre)}: ${money(x.monto)} ${x.frec==="unico"?"una vez":FREQ_TXT(x.frec)}${x.dia?`, el ${x.dia}`:""}`],
-    ["tarjetas","tarjeta","tarjetas",x=>`${esc(x.nombre)}: debes ${money(x.deuda)}${x.tasa!==""?`, ${String(x.tasa).replace(".",",")}% E.A.`:""}`]];
+    ["tarjetas","tarjeta","tarjetas",x=>`${esc(x.nombre)}: debes ${money(x.deuda)}${x.tasa!==""?`, ${String(x.tasa).replace(".",",")}% E.A.`:""}`],
+    ["creditos","crédito","créditos",x=>`<b>${esc(x.nombre)}</b>: ${money(x.valor)} en ${x.cuotas} cuotas de ${money(x.cuotaReal)}, la primera el ${fechaCorta(x.primerPago)}${x.tasa!==""?`, ${String(x.tasa).replace(".",",")}% ${x.tipoTasa==="MV"?"mensual":"E.A."}`:""}.${x.det&&x.det.totalPagar?` En total pagas ${money(x.det.totalPagar)}: ${money(x.det.costo)} más de lo que te prestaron${x.otros?`, con ${money(x.otros)} de aval, seguro o IVA en cada cuota`:""}.`:""}`]];
   const bloques=G.filter(([g])=>R[g].length).map(([g,s,p,fmt])=>{ const nuevos=R[g].filter(x=>!x.dup&&!x.nota);
-    if(!nuevos.length) return `<div class="imp-g subtle">${ic("check")} Los ${R[g].length===1?s:p} de este archivo ya están en la app.</div>`;
+    if(!nuevos.length) return `<div class="imp-g subtle">${ic("check")} Lo de este archivo (${R[g].length} ${R[g].length===1?s:p}) ya está en la app.</div>`;
     return `<div class="imp-g"><label class="gcheck"><input type="checkbox" data-imp="${g}" ${sel[g]?"checked":""} ${nuevos.length?"":"disabled"}> <b>${nuevos.length} ${nuevos.length===1?s:p}</b>${R[g].length>nuevos.length?` <span class="subtle">(${R[g].length-nuevos.length} se omiten)</span>`:""}</label>
       <ul class="imp-l">${R[g].slice(0,8).map(x=>`<li class="${x.dup||x.nota?"omit":""}">${fmt(x)}${x.dup?` <small>ya lo tienes</small>`:x.nota?` <small>${x.nota}</small>`:""}</li>`).join("")}${R[g].length>8?`<li class="subtle">y ${R[g].length-8} más</li>`:""}</ul></div>`; }).join("");
   const omit=R.omitidas.length?`<details class="mas"><summary>Hojas que no importo <small>${R.omitidas.length}</small></summary><ul class="imp-l">${R.omitidas.map(o=>`<li><b>${esc(o.hoja)}</b>: ${o.por}.</li>`).join("")}</ul></details>`:"";
@@ -1746,7 +1759,7 @@ function dlgImportar(){
     ${bloques||`<p class="hint">No encontré datos nuevos para importar.</p>`}
     ${omit}
     <p class="subtle" style="margin-top:10px">Se agrega a lo que ya tienes; no se borra nada.</p>
-    <input type="file" id="impFile" accept=".xlsx,.csv,.json,.txt" hidden>
+    <input type="file" id="impFile" accept=".pdf,.xlsx,.csv,.json,.txt,application/pdf" hidden>
     <div class="acciones">${hay?`<button class="btn primary" data-act="importarOk">${ic("check")} Importar</button>`:""}<button class="btn" data-act="importarElegir">Elegir otro</button></div>`;
 }
 function crearMesPara(k){
@@ -1774,6 +1787,9 @@ function aplicarImportacion(){
     if(x.deuda>0){ const cuotas = x.cuotas>0 ? x.cuotas : (x.pago>0 ? Math.max(1,Math.ceil(x.deuda/x.pago)) : 1); card.compras.push({id:uid(),fecha:lastDayPrev(),desc:"Lo que debía al importar",valor:x.deuda,cuotas,primerCobro:thisMonth()}); }
     S.perfil.tarjetas.push(card); });
   if(ts.length){ savePerfil(); hechos.push(`${ts.length} tarjeta${ts.length===1?"":"s"}`); }
+  const cs=(R.creditos||[]).length?nuevo("creditos"):[];
+  cs.forEach(x=>{ const {dup,det,...cr}=x; S.perfil.creditos.push({id:uid(),...cr}); });
+  if(cs.length){ savePerfil(); hechos.push(`${cs.length} crédito${cs.length===1?"":"s"}`); }
   S.imp=null; S.dlg=null; render();
   confirmSaved(hechos.length?`Importé ${hechos.join(", ")}`:"No había nada nuevo para importar");
 }
@@ -2367,6 +2383,7 @@ async function accionesNuevas(act,b,e,m){
     case "cal": S.help=null; S.dlg={kind:"calendario"}; renderModal(); return true;
     case "calTodo": { const evs=eventosCalendario(); if(!evs.length) return true; if(!S.perfil.calUsado){ S.perfil.calUsado=todayISO(); savePerfil(); } descargarArchivo("pagos-pecuniae-ratio.ics", icsTexto(evs), "text/calendar;charset=utf-8"); toast(`Descargaste ${evs.length} fecha${evs.length===1?"":"s"}. Ábrelo para agregarlas a tu calendario.`); return true; }
     case "copiaDescargar": descargarCopia(); if(S.dlg) renderModal(); return true;
+    case "leerPDF": S.imp=null; S.dlg={kind:"importar"}; renderModal(); setTimeout(()=>{ const f=$("#impFile"); if(f){ f.value=""; f.click(); } },60); return true;
     case "copiaElegir": case "importarElegir": { const f=$("#impFile"); if(f){ f.value=""; f.click(); } return true; }
     case "importar": S.imp=null; S.help=null; S.dlg={kind:"importar"}; renderModal(); return true;
     case "importarOtro": S.imp=null; renderModal(); return true;
@@ -2716,19 +2733,15 @@ function avisoActualizar(){
   d.querySelector("#updBtn").addEventListener("click",()=>{ try{ flushAll(); }catch(_){} location.reload(); });
 }
 // ---------- ¡Nueva versión! (una vez por versión, en cada dispositivo) ----------
-const NUEVO = {v:"v31", items:[
-  {i:"cuentas", t:"Mejor en el computador", d:"Todo alineado y en dos columnas."},
-  {i:"guia", t:"Libra, tu guía", d:"Toca su carita arriba y te aconseja."},
-  {i:"tarjeta", t:"Plan para salir de deudas", d:"Qué pagar primero y cuándo terminas."},
-  {i:"repetir", t:"Se anotan solos", d:"Lo de Didi o el pasaje, cada día."},
-  {i:"paleta", t:"42 paletas", d:"Blanco y negro, Océano, Sakura, Neón…"},
-  {i:"instalar", t:"Se actualiza sola", d:"Siempre tienes la última versión."}]};
+const NUEVO = {v:"v34", items:[
+  {i:"restaurar", t:"Lee el PDF de tus créditos", d:"En Créditos, «Desde el PDF»: Sistecrédito, Addi, bancos."},
+  {i:"check", t:"Revisas antes de guardar", d:"Te muestro cuotas, tasa y cuánto pagas en total."}]};
 function revisarVersionNueva(){
   let vista=null, viejo=false; try{ vista=localStorage.getItem("pr:versionVista"); viejo=!!vista || Object.keys(localStorage).some(k=>k.startsWith("pr:copias:")); }catch(_){ return; }
   const num=v=>+(String(v||"v0").replace(/\D/g,"")||0);
   // Solo sale si esta versión trae novedades (NUEVO.v) que aún no viste; los arreglos pequeños se actualizan en silencio.
   if(!viejo || num(vista)>=num(NUEVO.v) || S.guia || S.dlg || sinDatos()){ versionVista(); return; }
-  S.dlg={kind:"nuevaVersion"};   // se marca como vista solo cuando la cierras, así una recarga no te la esconde
+  S.nvAntes = num(vista)<31; S.dlg={kind:"nuevaVersion"};   // se marca como vista solo cuando la cierras, así una recarga no te la esconde
 }
 function versionVista(){ try{ localStorage.setItem("pr:versionVista", VERSION_APP); }catch(_){} }
 function dlgNuevaVersion(){
@@ -2738,6 +2751,7 @@ function dlgNuevaVersion(){
     <h2 class="nv-t">¡Nueva versión!</h2>
     <p class="subtle nv-s">Esto es lo que trae:</p>
     <ul class="nv-l">${NUEVO.items.map(x=>`<li><span class="nv-i" aria-hidden="true">${ic(x.i)}</span><span><b>${x.t}</b><small>${x.d}</small></span></li>`).join("")}</ul>
+    ${S.nvAntes?`<p class="subtle nv-antes">Y lo de las versiones anteriores: Libra, el plan para salir de deudas, lo que se anota solo, 42 paletas y que se actualiza sola.</p>`:""}
     <button class="btn primary big nv-ok" data-act="nvOk">¡A estrenar!</button>
   </div>`;
 }
