@@ -1,6 +1,6 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, reauthenticateWithPopup, reauthenticateWithCredential, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, reauthenticateWithPopup, reauthenticateWithCredential, signOut, deleteUser, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc, waitForPendingWrites, terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { ahorroEn, proyectarAhorro, metaEstado, TIPOS_AHORRO, TIPOS_META, toDate, addMonths } from "./ahorros.js";
 import { abrirTeclado, cerrarTeclado, crearPin, pinCorrecto, tecladoAbierto, limpiarFallos, mensajeTeclado } from "./clave.js";
@@ -35,7 +35,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v37";
+const VERSION_APP = "v38";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -166,6 +166,27 @@ async function cerrarSesionSegura(){
   try{ if("caches" in window){ for(const k of await caches.keys()) if(!k.startsWith("presupuesto-")) await caches.delete(k); } }catch(_){}
   location.reload();
 }
+// Borrar la cuenta: confirma con Google, borra todos los datos de la nube y luego la cuenta.
+async function borrarCuenta(){
+  const u=auth.currentUser; if(!u){ toast("Vuelve a entrar e inténtalo de nuevo."); return; }
+  try{ await confirmarConGoogle(); }
+  catch(e){ renderModal(); toast(e && e.code==="auth/user-mismatch" ? "Elige la misma cuenta de Google con la que entraste." : "No se confirmó con Google. Tu cuenta sigue igual."); return; }
+  setStatus("Borrando tu cuenta…");
+  for(const k of [...pending.keys()]){ clearTimeout(pending.get(k)); pending.delete(k); }
+  try{
+    const ids=new Set(Object.keys(S.months));
+    try{ (await getDocs(monthsCol())).forEach(d=>ids.add(d.id)); }catch(_){}
+    for(const k of [...ids,"perfil"]) await deleteDoc(monthDoc(k));
+    await deleteUser(u);
+  }catch(e){ console.error(e); setStatus("No se pudo borrar"); toast("No se pudo borrar tu cuenta. Revisa tu conexión y vuelve a intentarlo."); return; }
+  try{ Object.keys(localStorage).filter(k=>k.startsWith("pr:")||k==="pd:tab").forEach(k=>localStorage.removeItem(k)); }catch(_){}
+  S.dlg=null; cerrarTeclado(true);
+  try{ await signOut(auth); }catch(_){}
+  if(NATIVA){ try{ await Nativo("FirebaseAuthentication").signOut(); }catch(_){} }
+  try{ await terminate(db); await clearIndexedDbPersistence(db); }catch(e){ console.error(e); }
+  try{ sessionStorage.setItem("pr:cuentaBorrada","1"); }catch(_){}   // el aviso sale después de recargar
+  location.reload();
+}
 const LIMITE_DOC = 950*1024;   // Firestore guarda hasta 1 MB por documento
 const tamDoc = o => new Blob([JSON.stringify(o)]).size;
 function flush(key){
@@ -249,6 +270,7 @@ function renderLogin(err){
     <button class="linkbtn" id="vPriv">Leer el aviso de privacidad</button>
   </div></div><div id="modal"></div>`;
   $("#vPriv").onclick = ()=>{ S.dlg={kind:"privacidad"}; renderModal(); };
+  try{ if(sessionStorage.getItem("pr:cuentaBorrada")){ sessionStorage.removeItem("pr:cuentaBorrada"); setTimeout(()=>toast("Borraste tu cuenta y todos tus datos."),300); } }catch(_){}
   $("#gLogin").onclick = async ()=>{
     try{ await entrarConGoogle(); }
     catch(e){
@@ -1561,7 +1583,10 @@ function dlgDatos(){
     <button class="aj-f" data-act="copias">${ic("copia")}<span>Copias de seguridad<small>${copiasAuto().length?`Automáticas: ${copiasAuto().length}, la última del ${fechaCorta(copiasAuto()[0].fecha)}`:"Descargar o volver a una copia"}</small></span></button>
     <button class="aj-f" data-act="privacidad">${ic("privacidad")}<span>Aviso de privacidad</span></button>
     <button class="aj-f" data-act="logout">${ic("salir")}<span>Cerrar sesión<small>Borra tus datos de este dispositivo; siguen en tu cuenta</small></span></button>
-    <button class="aj-f peligro" data-act="delAll">${ic("borrar")}<span>${S.confirmAll?"Toca otra vez: se borra todo":"Borrar todos mis datos"}<small>No se puede deshacer</small></span></button>`;
+    ${S.verBorrar
+      ? `<button class="aj-f peligro" data-act="delAll">${ic("borrar")}<span>${S.confirmAll?"Toca otra vez: se borra todo":"Borrar todos mis datos"}<small>Empiezas de cero; tu cuenta sigue. No se puede deshacer</small></span></button>
+    <button class="aj-f peligro" data-act="delCuenta">${ic("borrar")}<span>${S.confirmCuenta?"Toca otra vez: confirma con Google":"Borrar mi cuenta"}<small>Borra tus datos y tu cuenta. No se puede deshacer</small></span></button>`
+      : `<button class="aj-f peligro" data-act="verBorrar" aria-expanded="false">${ic("borrar")}<span>Borrar datos o cuenta<small>Empezar de cero o borrar tu cuenta</small></span></button>`}`;
 }
 function dlgAyudas(){
   const n=pasoGuardado();
@@ -1623,14 +1648,15 @@ function renderModal(){
   if(top){ const nb=el.querySelector(".sheet-b"); if(nb) nb.scrollTop=top; }
 }
 // Aviso de privacidad (Ley 1581 de 2012): primero el resumen, el texto completo se despliega
-const PRIVACIDAD_RES = `<ul class="hq-b"><li>Se guarda tu nombre, correo y foto de Google, y lo que escribes en la app.</li><li>Solo sirve para mostrarte tu presupuesto. No se vende ni se comparte.</li><li>Puedes descargar una copia o borrar todo en Ajustes.</li></ul>`;
+const PRIVACIDAD_RES = `<ul class="hq-b"><li>Se guarda tu nombre, correo y foto de Google, y lo que escribes en la app.</li><li>Solo sirve para mostrarte tu presupuesto. No se vende ni se comparte.</li><li>Puedes descargar una copia, borrar todo o borrar tu cuenta en Ajustes.</li></ul>`;
 const PRIVACIDAD_HTML0 = `<div class="hq-b">
   <p><b>Qué datos se guardan.</b> Tu nombre, correo y foto de tu cuenta de Google (para que entres) y la información que tú escribes en la app: ingresos, gastos, deudas, préstamos, ahorros y metas.</p>
   <p><b>Para qué.</b> Solo para que la app te muestre tu presupuesto en cualquier dispositivo. No se venden, no se comparten con terceros y no se usan para publicidad.</p>
-  <p><b>Dónde se guardan.</b> En Firebase, el servicio de bases de datos de Google, con conexión cifrada. Las reglas de seguridad impiden que otra persona que use la app vea tus datos.</p>
+  <p><b>Dónde se guardan.</b> En Firebase, el servicio de bases de datos de Google, con conexión cifrada; sus servidores pueden estar fuera de Colombia. Las reglas de seguridad impiden que otra persona que use la app vea tus datos.</p>
   <p><b>Quién puede verlos.</b> Tú. Quien administra Pecuniae Ratio tiene acceso técnico a la base de datos, como pasa en cualquier app, y se compromete a no consultar ni compartir tu información. Si prefieres, puedes usar valores aproximados: la app funciona igual.</p>
-  <p><b>Tus derechos.</b> Según la Ley 1581 de 2012 puedes conocer, actualizar, corregir y borrar tus datos. Todo lo puedes hacer tú mismo en la app: editar cualquier dato, <b>descargar una copia</b> o <b>borrar todos tus datos</b> desde el menú de tu foto. Para cualquier otra solicitud, comunícate con quien te compartió la app.</p>
-  <p><b>Si dejas de usarla.</b> Tus datos quedan guardados hasta que los borres.</p>
+  <p><b>Tus derechos.</b> Según la Ley 1581 de 2012 puedes conocer, actualizar, corregir y borrar tus datos. Todo lo puedes hacer tú mismo en la app: editar cualquier dato, <b>descargar una copia</b>, <b>borrar todos tus datos</b> o <b>borrar tu cuenta</b> desde el menú de tu foto.</p>
+  <p><b>Si dejas de usarla.</b> Tus datos quedan guardados hasta que los borres o borres tu cuenta.</p>
+  <p><a href="https://jhonjeff07.github.io/pecuniae-ratio/privacidad.html" target="_blank" rel="noopener">Leer la política completa y el correo de contacto</a></p>
   <p class="subtle">Al entrar con Google aceptas este aviso.</p>
 </div>`.replace(/desde el menú de tu foto/g,"en Ajustes, Tus datos");
 const PRIVACIDAD_HTML = PRIVACIDAD_RES + `<details class="mas"><summary>Leer el aviso completo</summary>${PRIVACIDAD_HTML0}</details>`;
@@ -2359,7 +2385,7 @@ async function accionesNuevas(act,b,e,m){
     case "mesSel": S.help=null; S.dlg={kind:"mes"}; renderModal(); return true;
     case "elegirMes": S.cur=b.dataset.v; S.confirmDel=false; S.dlg=null; render(); return true;
     case "verTodosPagos": S.verTodosPagos=!S.verTodosPagos; render(); return true;
-    case "apariencia": case "presupuesto": case "recordatorios": case "datos": case "ayudas": S.help=null; S.confirmAll=false; S.dlg={kind:act}; renderModal(); return true;
+    case "apariencia": case "presupuesto": case "recordatorios": case "datos": case "ayudas": S.help=null; S.confirmAll=false; S.confirmCuenta=false; S.verBorrar=false; S.dlg={kind:act}; renderModal(); return true;
     case "paleta": if(window.aplicarPaleta) window.aplicarPaleta(b.dataset.v); render(); return true;
     case "subAdd": { const m=S.months[S.cur]; const id=uid(); m.gastos.push({id,nombre:b.dataset.v||"",monto:0,frec:"mensual",cat:"Suscripciones",tipo:"fijo",medio:"efectivo",dia:""});
       S.open.add("g:"+id); save(); S.verSubs=true; render(); setTimeout(()=>{ const el=document.querySelector(`[data-fold="g:${id}"]`); if(el){ el.scrollIntoView({behavior:"smooth",block:"center"}); const i=el.querySelector(b.dataset.v?'[data-b$="|monto|money"]':'[data-b$="|nombre|text"]'); if(i){ i.focus({preventScroll:true}); if(i.select) i.select(); } } },60); return true; }
@@ -2521,6 +2547,13 @@ document.addEventListener("click",async e=>{
   const b = e.target.closest("[data-act]"); if(!b) return;
   const act=b.dataset.act, m=M();
   if(act==="logout"){ await cerrarSesionSegura(); return; }
+  if(act==="verBorrar"){ S.verBorrar=true; renderModal(); const d=$('[data-act="delAll"]'); if(d) d.scrollIntoView({block:"nearest"}); return; }
+  if(act==="delCuenta"){
+    if(!S.confirmCuenta){ S.confirmCuenta=true; renderModal(); return; }
+    S.confirmCuenta=false;
+    if(!navigator.onLine){ renderModal(); toast("Conéctate a internet para borrar tu cuenta."); return; }
+    await borrarCuenta(); return;
+  }
   if(act==="delAll"){
     if(!S.confirmAll){ S.confirmAll=true; renderModal(); return; }
     for(const k of [...Object.keys(S.months),"perfil"]){ clearTimeout(pending.get(k)); pending.delete(k); try{ await deleteDoc(monthDoc(k)); }catch(err){ console.error(err); } }
