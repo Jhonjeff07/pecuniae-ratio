@@ -24,6 +24,7 @@ const P = {
   calendario: '<rect x="3.8" y="5" width="16.4" height="15" rx="1.8"/><path d="M3.8 9.8h16.4M8.2 3v4M15.8 3v4M7.6 13.4h.01M12 13.4h.01M16.4 13.4h.01M7.6 16.8h.01M12 16.8h.01"/>',
   alerta: '<path d="M12 4 21 19.6H3z"/><path d="M12 10.2v4M12 17v.2"/>',
   candado: '<rect x="5" y="10.8" width="14" height="9.4" rx="1.8"/><path d="M8.2 10.8V8a3.8 3.8 0 0 1 7.6 0v2.8M12 14.6v2"/>',
+  calculadora: '<rect x="5.5" y="3" width="13" height="18" rx="2.5"/><rect x="8" y="5.6" width="8" height="3.6" rx="1"/><path d="M8.6 12.6h.01M12 12.6h.01M15.4 12.6h.01M8.6 15.8h.01M12 15.8h.01M15.4 15.8h.01M8.6 18.6h.01M12 18.6h.01M15.4 18.6h.01"/>',
   personas: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.6 14.6c2.6-.3 4.4 1.3 4.9 4.4"/>',
   factura: '<path d="M6 3h12v18l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3L6 21z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/>',
   escanear: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M4 12h16"/>',

@@ -915,3 +915,126 @@ label:has(> .pr-campo),.field:has(> .pr-campo){min-width:0}
 .anotar-fac svg{width:24px;height:24px}
 /* En tableta y computador el escáner está en Anotar, «Más atajos» (Hoy ya tiene muchas acciones a la vista) */
 @media (min-width:700px){ .anotar-fac{display:none} }
+/* Borrar meses */
+.mes-pasado{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:var(--r2);background:color-mix(in srgb,var(--alerta) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--alerta) 30%,transparent)}
+.mes-pasado>svg{width:22px;height:22px;color:var(--alerta);flex:none}
+.mes-pasado>span{flex:1}
+.mes-borrar{margin-top:18px;padding-top:6px;border-top:1px solid var(--line)}
+.mes-borrar .cmp-h{display:flex;align-items:center;gap:8px}
+.mes-borrar .cmp-h svg{width:20px;height:20px;color:var(--gasto)}
+.mb-lista{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.mb-f{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 14px;border:1px solid var(--line);border-radius:var(--r2)}
+.mb-f>span{flex:1;display:flex;flex-direction:column;text-transform:capitalize}
+.mb-f small{color:var(--muted);font-size:.8125rem;text-transform:none}
+
+/* ---------- Fondo con vida (v40): luz suave que se mueve, papel y la balanza de Libra ---------- */
+html{background:var(--bg)}
+body{background:transparent;position:relative}
+body::before{content:"";position:fixed;inset:-20%;z-index:-2;pointer-events:none;
+  background:
+    radial-gradient(circle at 18% 24%, color-mix(in srgb,var(--accent) 20%,transparent) 0, transparent 34vmax),
+    radial-gradient(circle at 84% 30%, color-mix(in srgb,var(--ingreso) 16%,transparent) 0, transparent 30vmax),
+    radial-gradient(circle at 62% 82%, color-mix(in srgb,var(--alerta) 10%,transparent) 0, transparent 34vmax),
+    radial-gradient(circle at 10% 88%, color-mix(in srgb,var(--accent) 11%,transparent) 0, transparent 26vmax);
+  animation:fondoVive 46s ease-in-out infinite alternate;will-change:transform}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.25 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+html[data-theme=dark] body::after,html.oscuro body::after{mix-blend-mode:screen;opacity:.35}
+@media (prefers-color-scheme:dark){html:not([data-theme=light]) body::after{mix-blend-mode:screen;opacity:.35}}
+@keyframes fondoVive{0%{transform:translate3d(0,0,0) rotate(0deg) scale(1)}50%{transform:translate3d(4%,-3%,0) rotate(6deg) scale(1.06)}100%{transform:translate3d(-3%,4%,0) rotate(-4deg) scale(1.03)}}
+/* En pantallas anchas, la balanza de Libra como marca de agua en el margen */
+@media (min-width:1100px){
+  #app::after{content:"";position:fixed;right:-60px;bottom:-40px;width:420px;height:420px;z-index:-1;pointer-events:none;opacity:.09;
+    background:var(--accent);-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%20200%20200%27%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%274%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M100%2030v130M60%20172h80M100%20160l-14%2012M100%20160l14%2012%27/%3E%3Cpath%20d%3D%27M30%2058c20-10%2050-14%2070-14s50%204%2070%2014%27/%3E%3Ccircle%20cx%3D%27100%27%20cy%3D%2730%27%20r%3D%278%27/%3E%3Cpath%20d%3D%27M38%2060%2018%20112M38%2060l20%2052M162%2060l-20%2052M162%2060l20%2052%27/%3E%3Cpath%20d%3D%27M14%20112c4%2016%2044%2016%2048%200zM138%20112c4%2016%2044%2016%2048%200z%27/%3E%3C/g%3E%3Cpath%20d%3D%27M152%2020l3%208%208%203-8%203-3%208-3-8-8-3%208-3z%27%20fill%3D%27black%27/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%20200%20200%27%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%274%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M100%2030v130M60%20172h80M100%20160l-14%2012M100%20160l14%2012%27/%3E%3Cpath%20d%3D%27M30%2058c20-10%2050-14%2070-14s50%204%2070%2014%27/%3E%3Ccircle%20cx%3D%27100%27%20cy%3D%2730%27%20r%3D%278%27/%3E%3Cpath%20d%3D%27M38%2060%2018%20112M38%2060l20%2052M162%2060l-20%2052M162%2060l20%2052%27/%3E%3Cpath%20d%3D%27M14%20112c4%2016%2044%2016%2048%200zM138%20112c4%2016%2044%2016%2048%200z%27/%3E%3C/g%3E%3Cpath%20d%3D%27M152%2020l3%208%208%203-8%203-3%208-3-8-8-3%208-3z%27%20fill%3D%27black%27/%3E%3C/svg%3E") center/contain no-repeat;animation:balanza 14s ease-in-out infinite;transform-origin:50% 20%}
+}
+@keyframes balanza{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+/* Las tarjetas dejan ver un poco el fondo */
+.card{background-color:color-mix(in srgb,var(--surface) 90%,transparent)}
+@media (prefers-reduced-motion:reduce){body::before,#app::after{animation:none}}
+
+/* ---------- Libra equilibra (carga e inicio) ---------- */
+.libra-eq{display:block;margin:0 auto;color:var(--ink);overflow:visible}
+.libra-eq *{transform-box:view-box}
+.eq-brazo{transform-origin:32px 13px;animation:eqBrazo 3.6s cubic-bezier(.45,.05,.3,1) infinite}
+.eq-pi{transform-origin:8.6px 17.6px;animation:eqPlato 3.6s cubic-bezier(.45,.05,.3,1) infinite}
+.eq-pd{transform-origin:55.4px 17.6px;animation:eqPlato 3.6s cubic-bezier(.45,.05,.3,1) infinite}
+.eq-mi{animation:eqCaeI 3.6s cubic-bezier(.5,0,.75,0) infinite}
+.eq-md{animation:eqCaeD 3.6s cubic-bezier(.5,0,.75,0) infinite}
+.eq-ojos{animation:eqMira 3.6s ease-in-out infinite}
+.eq-cuerpo{transform-origin:32px 54px;animation:eqRebote 3.6s ease-in-out infinite}
+.eq-chispa{transform-origin:51px 5.3px;animation:eqChispa 3.6s ease-in-out infinite}
+.eq-ch2{transform-origin:11px 7px;animation-delay:.2s}
+.eq-sombra{transform-origin:32px 57px;animation:eqSombra 3.6s ease-in-out infinite}
+@keyframes eqBrazo{0%,12%{transform:rotate(0)}24%{transform:rotate(-11deg)}28%{transform:rotate(-8deg)}31%,44%{transform:rotate(-9.5deg)}54%{transform:rotate(6deg)}61%{transform:rotate(-3deg)}67%{transform:rotate(1.5deg)}72%,100%{transform:rotate(0)}}
+@keyframes eqPlato{0%,12%{transform:rotate(0)}24%{transform:rotate(11deg)}28%{transform:rotate(8deg)}31%,44%{transform:rotate(9.5deg)}54%{transform:rotate(-6deg)}61%{transform:rotate(3deg)}67%{transform:rotate(-1.5deg)}72%,100%{transform:rotate(0)}}
+@keyframes eqCaeI{0%{transform:translateY(-30px);opacity:0}6%{opacity:1}20%{transform:translateY(0)}24%{transform:translateY(-2.2px)}27%,86%{transform:translateY(0);opacity:1}94%,100%{transform:translateY(0);opacity:0}}
+@keyframes eqCaeD{0%,36%{transform:translateY(-30px);opacity:0}40%{opacity:1}50%{transform:translateY(0)}54%{transform:translateY(-2.2px)}57%,86%{transform:translateY(0);opacity:1}94%,100%{transform:translateY(0);opacity:0}}
+@keyframes eqMira{0%,10%{transform:translate(0,0)}16%,30%{transform:translate(-1.6px,.6px)}40%,52%{transform:translate(1.6px,.6px)}60%,100%{transform:translate(0,0)}}
+@keyframes eqRebote{0%,72%{transform:translateY(0) scale(1)}78%{transform:translateY(-3px) scale(1.02,.99)}84%{transform:translateY(0) scale(1.01,.99)}88%,100%{transform:translateY(0) scale(1)}}
+@keyframes eqSombra{0%,72%,88%,100%{transform:scaleX(1);opacity:.16}78%{transform:scaleX(.86);opacity:.1}}
+@keyframes eqChispa{0%,70%{transform:scale(0) rotate(0);opacity:0}78%{transform:scale(1.25) rotate(40deg);opacity:1}90%{transform:scale(1) rotate(90deg);opacity:1}100%{transform:scale(0) rotate(120deg);opacity:0}}
+@media (prefers-reduced-motion:reduce){.libra-eq *{animation:none!important}.eq-moneda{opacity:1}}
+/* La carga: en el centro de la pantalla, grande */
+.loader{position:fixed;inset:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;text-align:center}
+.loader .libra-eq{width:min(200px,48vw);height:auto}
+.loader .ltxt{margin:0;font-size:1.2rem}
+.loader .lsub{margin:0;color:var(--muted);font-size:.875rem;min-height:1.3em}
+/* Inicio de sesión centrado, con Libra grande */
+.bienvenida .login{text-align:center;max-width:380px;margin:0 auto}
+.login-eq{margin:0 auto 6px}
+.login-eq .libra-eq{width:min(190px,52vw);height:auto}
+.bienvenida .login ul{text-align:left;display:inline-flex;flex-direction:column;margin-left:auto;margin-right:auto}
+.bienvenida .login .gbtn{margin-left:auto;margin-right:auto}
+/* Libra explica y Pita */
+.lb-explica summary{display:flex;align-items:center;gap:8px}
+.lb-explica summary svg{width:20px;height:20px;color:var(--accent-text)}
+.lb-explica h4{font-family:var(--serif);font-weight:700;font-size:1.02rem;margin:14px 0 4px}
+.glosa{margin:0}
+.glosa dt{font-weight:700;margin-top:10px}
+.glosa dd{margin:2px 0 0;color:var(--muted)}
+.pita-b{display:flex;align-items:center;gap:12px;width:100%;margin:12px 0 4px;padding:10px 14px;border-radius:var(--r3);border:1px solid color-mix(in srgb,#4FA88E 45%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,#4FA88E 14%,var(--surface)),var(--surface));color:var(--ink);text-align:left;cursor:pointer;min-height:64px;transition:transform .15s}
+.pita-b:active{transform:scale(.98)}
+.pita-b>span{display:flex;flex-direction:column}
+.pita-b small{color:var(--muted)}
+.pita-top{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.pita-sel{margin-bottom:12px;display:block}
+.pita-f{display:flex;flex-direction:column;gap:12px}
+.pita-res{margin-top:14px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.pita-res:empty{display:none}
+.pita-v{display:flex;gap:12px;align-items:center;width:100%;padding:12px 14px;border-radius:var(--r3);background:color-mix(in srgb,var(--ingreso) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--ingreso) 30%,transparent);animation:pitaEntra .35s cubic-bezier(.2,.8,.2,1.2)}
+.pita-v.ajusta{background:color-mix(in srgb,var(--accent) 12%,var(--surface));border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.pita-v.no{background:color-mix(in srgb,var(--gasto) 10%,var(--surface));border-color:color-mix(in srgb,var(--gasto) 30%,transparent)}
+.pita-v p{margin:0}
+.pita-v .pita{flex:none}
+@keyframes pitaEntra{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.pita-calc{display:flex;flex-direction:column;gap:10px}
+.pita-pant{display:block;text-align:right;font-family:var(--serif);font-size:2rem;padding:10px 14px;border-radius:var(--r2);background:#12221C;color:#9FF0CF;min-height:62px;overflow-x:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pita-teclas{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.pk{min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:1.25rem;cursor:pointer;color:var(--ink);transition:transform .08s,background .15s}
+.pk:active{transform:scale(.94)}
+.pk.op{background:color-mix(in srgb,#4FA88E 18%,var(--surface));border-color:color-mix(in srgb,#4FA88E 40%,transparent);font-weight:700}
+/* Pita y Libra tienen vida */
+.pita.vivo .p-cuerpo{transform-box:view-box;transform-origin:32px 58px;animation:pitaSalta 3.2s ease-in-out infinite}
+.pita.vivo .p-ojos{transform-box:view-box;transform-origin:32px 20px;animation:pitaParpadea 4.6s infinite}
+.pita.vivo .p-bd{transform-box:view-box;transform-origin:50px 34px;animation:pitaSaluda 3.2s ease-in-out infinite}
+@keyframes pitaSalta{0%,60%,100%{transform:translateY(0)}70%{transform:translateY(-3px) rotate(-2deg)}80%{transform:translateY(0) rotate(1deg)}}
+@keyframes pitaParpadea{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes pitaSaluda{0%,55%,100%{transform:rotate(0)}65%{transform:rotate(-28deg)}75%{transform:rotate(-8deg)}85%{transform:rotate(-24deg)}}
+@media (prefers-reduced-motion:reduce){.pita *{animation:none!important}.pita-v{animation:none}}
+/* Más vida: onda al tocar, entrada escalonada al cambiar de pestaña, cifras que cuentan */
+.onda{position:absolute;border-radius:50%;background:currentColor;opacity:.16;transform:scale(0);pointer-events:none;animation:onda .55s ease-out forwards}
+@keyframes onda{to{transform:scale(1);opacity:0}}
+#app.entra-der > *, #app.entra-izq > *{animation:subeSuave .42s cubic-bezier(.2,.8,.2,1) both}
+#app.entra-der > *:nth-child(2), #app.entra-izq > *:nth-child(2){animation-delay:.04s}
+#app.entra-der > *:nth-child(3), #app.entra-izq > *:nth-child(3){animation-delay:.08s}
+#app.entra-der > *:nth-child(n+4), #app.entra-izq > *:nth-child(n+4){animation-delay:.12s}
+@keyframes subeSuave{from{opacity:0;transform:translateY(8px)}}
+.cifra-ok{animation:cifraPulso .5s ease-out}
+@keyframes cifraPulso{40%{transform:scale(1.03)}}
+.hero-n{transform-origin:left center}
+@media (hover:hover) and (pointer:fine){
+  .card,.aj-f,.cmp-libro,.anio-b,.pita-b{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s,border-color .18s}
+  .card:hover,.anio-b:hover,.pita-b:hover{transform:translateY(-2px);box-shadow:0 10px 26px -16px color-mix(in srgb,var(--ink) 40%,transparent)}
+  .aj-f:hover{border-color:var(--line-strong)}
+}
+@media (prefers-reduced-motion:reduce){#app.entra-der > *,#app.entra-izq > *,.cifra-ok{animation:none}}

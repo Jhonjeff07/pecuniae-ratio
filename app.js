@@ -12,12 +12,13 @@ import { ic, icCat, IC_CAT, ponerSprite } from "./iconos.js";
 import { vacio } from "./ilustraciones.js";
 import { leerArchivo, reconocer, escribirXLSX, norm } from "./importar.js";
 import { simularPlan } from "./plan.js";
+import { cuotaFija, mvDeEa, meAlcanza, dividir, planAhorro, calcular } from "./pita.js";
 import { vigilarControles, cerrarControl } from "./controles.js";
 import { detectarRecurrentes, claveDe } from "./deteccion.js";
 import { resumenAnio, graficaMeses, graficaAcumulado } from "./anio.js";
 import { leerAjusteAvisos, guardarAjusteAvisos, programarAvisos, pedirPermisoAvisos, hayAvisos } from "./avisos.js";
 import { MONEDAS, monedaPor, extraerMoneda, tasaGuardada, guardarTasaManual, actualizarTasas, fechaTasas } from "./monedas.js";
-import { libra } from "./libra.js";
+import { libra, libraEquilibra, pita } from "./libra.js";
 
 // ---------- Utilidades ----------
 const $ = s => document.querySelector(s);
@@ -41,7 +42,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v39";
+const VERSION_APP = "v40";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -285,6 +286,7 @@ if(!configured){
   onAuthStateChanged(auth, async user=>{
     S.user = user; cerrarTeclado(true);
     if(!user){ renderLogin(); return; }
+    await asegurarUltima();
     // Si la hormiga ya está caminando, solo cambia el texto (así la animación no se reinicia)
     const lt=$(".loader .ltxt");
     if(lt && lt.firstChild) lt.firstChild.nodeValue="Abriendo tus cuentas…";
@@ -319,10 +321,26 @@ if(!configured){
   });
 }
 
+// Al abrir: si en internet hay una versión más nueva que la que está corriendo, Libra la trae antes de mostrar nada
+async function asegurarUltima(){
+  if(NATIVA || !navigator.onLine || !("serviceWorker" in navigator)) return;
+  const sub=$("#lsub"); if(sub) sub.textContent="Buscando la última versión…";
+  try{
+    const t=await Promise.race([fetch("sw.js?u="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():""), new Promise(r=>setTimeout(()=>r(""),2500))]);
+    const v=(t.match(/presupuesto-(v\d+)/)||[])[1], num=x=>+(String(x||"").replace(/\D/g,"")||0);
+    if(v && num(v)>num(VERSION_APP)){
+      const n=+(sessionStorage.getItem("pr:forzo")||0);
+      if(n<2){ sessionStorage.setItem("pr:forzo",String(n+1)); if(sub) sub.textContent="Libra trae la versión nueva…";
+        try{ const reg=await navigator.serviceWorker.getRegistration(); if(reg) await Promise.race([reg.update(), new Promise(r=>setTimeout(r,3000))]); }catch(_){}
+        location.reload(); await new Promise(()=>{}); }
+    } else sessionStorage.removeItem("pr:forzo");
+  }catch(_){}
+  if(sub) sub.textContent="";
+}
 function renderLogin(err){
   ponerSprite();
   $("#root").innerHTML = `<div class="screen bienvenida"><div class="login">
-    <div class="login-libra"><video class="lv" src="icons/libra.mp4" poster="${LOGO}" autoplay muted loop playsinline aria-hidden="true"></video><img class="logo" src="${LOGO}" alt=""></div>
+    <div class="login-eq">${libraEquilibra(190)}</div>
     <h1>Pecuniae Ratio</h1>
     <p class="lema">Cuentas claras</p>
     <ul>
@@ -441,10 +459,31 @@ function render(){
   const m = M(), c = calc(m);
   const appEl=$("#app"); appEl.className = `vista-${S.tab}${["ingresos","gastos","hormiga","historial","tarjetas","creditos","prestamos","ahorros","metas"].includes(S.tab)?" columnas":""}`;
   const ajeno = enLibroAjeno() ? `<div class="libro-ajeno" role="note">${ic("personas")}<span>Libro de <b>${esc(S.libroNombre||"otra persona")}</b></span><button class="btn small ghost" data-act="libroAbrir" data-v="${S.user.uid}">Ir al mío</button></div>` : "";
-  appEl.innerHTML = ajeno + (S.tab==="hoy" ? bannerUnico() : "") + bannerOcultar(S.tab) + views[S.tab](m,c);
+  const pasado = !S.guia && S.cur<thisMonth() && S.tab!=="ajustes" ? `<div class="mes-pasado" role="note">${ic("calendario")}<span>Estás viendo <b>${monthName(S.cur)}</b></span><button class="btn small ghost" data-act="mesSel">Cambiar o borrar</button></div>` : "";
+  appEl.innerHTML = ajeno + pasado + (S.tab==="hoy" ? bannerUnico() : "") + bannerOcultar(S.tab) + views[S.tab](m,c);
   const ld=$("#libraDot"); if(ld) ld.hidden=!libraUrgente(m,c);
-  renderModal();
+  renderModal(); animarCifras();
 }
+// Las cifras grandes cuentan hasta su valor cuando cambian (no en cada pintada)
+const cifraVista={};
+function animarCifras(){
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  document.querySelectorAll("[data-cuenta]").forEach(el=>{
+    const fin=+el.dataset.cuenta, clave=S.tab+":"+S.cur, ini=cifraVista[clave];
+    cifraVista[clave]=fin; if(ini==null || ini===fin) return;
+    const t0=performance.now(), dur=650, ease=x=>1-Math.pow(1-x,3);
+    const paso=t=>{ const k=Math.min(1,(t-t0)/dur), v=ini+(fin-ini)*ease(k); if(!el.isConnected) return; el.textContent=money(Math.round(v)); if(k<1) requestAnimationFrame(paso); else el.classList.add("cifra-ok"); };
+    requestAnimationFrame(paso);
+  });
+}
+// Onda al tocar botones (respuesta visual inmediata)
+document.addEventListener("pointerdown", e=>{
+  const b=e.target.closest && e.target.closest(".btn, .aj-f, .pr-campo, .vrb, .cmp-libro, .pita-b, .anio-b, .fac-b");
+  if(!b || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r=b.getBoundingClientRect(), o=document.createElement("span"); o.className="onda";
+  const d=Math.max(r.width,r.height)*1.2; Object.assign(o.style,{width:d+"px",height:d+"px",left:(e.clientX-r.left-d/2)+"px",top:(e.clientY-r.top-d/2)+"px"});
+  if(getComputedStyle(b).position==="static") b.style.position="relative"; b.style.overflow="hidden"; b.appendChild(o); setTimeout(()=>o.remove(),600);
+}, {passive:true});
 function pintarNav(){ const b=$("#bnav"), s=$("#subnav"); if(b) b.innerHTML=bnavHTML(); if(s) s.innerHTML=subnavHTML(); }
 function renderMonthSel(){
   const b=$("#mesBtn"); if(!b) return;
@@ -524,7 +563,7 @@ function vHoy(m,c){
   if(c.estado==="actual"){
     const queda=c.libre-c.gastado;
     hero = `<p class="hero-l">Hoy puedes gastar</p>
-      <p class="hero-n num ${c.quedaHoy<0?"neg":""}">${money(c.quedaHoy)}</p>
+      <p class="hero-n num ${c.quedaHoy<0?"neg":""}" data-cuenta="${Math.round(c.quedaHoy)}">${money(c.quedaHoy)}</p>
       <p class="hero-s">${queda>=0?`Te quedan <b class="num">${money(queda)}</b> para ${c.rest} día${c.rest===1?"":"s"}.`:`Te pasaste <b class="num">${money(-queda)}</b>.`}</p>
       <button class="linkbtn dd-b" data-act="deDonde">¿De dónde sale?</button>`;
   }else if(c.estado==="pasado"){
@@ -1379,6 +1418,42 @@ function fraseResumen(m,c,pm,pc){
   }
   return sobra>=0 ? `Te sobraron <b>${money(sobra)}</b> después de pagar y gastar.` : `Saliste <b>${money(-sobra)}</b> más de lo que entró.`;
 }
+// ---------- Pita, la calculadora ----------
+const PITA_HERR=[["alcanza","¿Me alcanza?"],["cuotas","Comprar a cuotas"],["dividir","Dividir una cuenta"],["ahorro","Ahorrar para algo"],["calc","Calculadora"]];
+const PITA_DICE={alcanza:"Dime cuánto cuesta y te digo si te alcanza hoy.",cuotas:"Te digo cuánto pagarías de verdad comprando a cuotas.",dividir:"Repartamos la cuenta, con propina si quieres.",ahorro:"Dime la meta y te digo cuánto guardar cada mes.",calc:"Haz cualquier cuenta. El punto separa los miles."};
+function dlgPita(d){
+  const h=d.h||"alcanza";
+  const sel=`<label class="pita-sel">Qué quieres calcular<select id="pitaHerr">${PITA_HERR.map(([v,l])=>`<option value="${v}" ${v===h?"selected":""}>${l}</option>`).join("")}</select></label>`;
+  const f = {
+    alcanza:`<label>¿Cuánto cuesta?<input id="pi-a" inputmode="numeric" placeholder="Ej: 85.000" value="${esc(d.a||"")}"></label>`,
+    cuotas:`<div class="row"><label>Valor de la compra<input id="pi-a" inputmode="numeric" placeholder="Ej: 1.200.000" value="${esc(d.a||"")}"></label><label>Cuotas<input id="pi-b" inputmode="numeric" placeholder="12" value="${esc(d.b||"")}"></label></div><label>Tasa (mensual o anual)<input id="pi-c" inputmode="decimal" placeholder="Ej: 2,1 o 28" value="${esc(d.c||"")}"></label>`,
+    dividir:`<div class="row"><label>Total de la cuenta<input id="pi-a" inputmode="numeric" placeholder="Ej: 180.000" value="${esc(d.a||"")}"></label><label>Personas<input id="pi-b" inputmode="numeric" placeholder="3" value="${esc(d.b||"")}"></label></div><label>Propina %<input id="pi-c" inputmode="decimal" placeholder="10" value="${esc(d.c||"")}"></label>`,
+    ahorro:`<div class="row"><label>¿Cuánto cuesta?<input id="pi-a" inputmode="numeric" placeholder="Ej: 2.500.000" value="${esc(d.a||"")}"></label><label>¿En cuántos meses?<input id="pi-b" inputmode="numeric" placeholder="6" value="${esc(d.b||"")}"></label></div>`,
+    calc:`<div class="pita-calc"><output id="pi-pant" class="pita-pant">${esc(d.expr||"0")}</output><div class="pita-teclas">${["7","8","9","÷","4","5","6","×","1","2","3","−","0",".","%","+","(",")","⌫","="].map(k=>`<button class="pk ${"÷×−+=".includes(k)?"op":""}" data-act="pitaK" data-v="${k}">${k}</button>`).join("")}</div></div>`,
+  }[h];
+  return `<div class="pita-top">${pita(72,"feliz","vivo")}<div><b class="lb-nom">Soy Pita</b><p class="subtle">${PITA_DICE[h]}</p></div></div>
+    ${sel}<div class="pita-f">${f}</div><div id="pitaRes" class="pita-res" aria-live="polite">${pitaResultado(d)}</div>`;
+}
+function pitaResultado(d){
+  const h=d.h||"alcanza", A=parseMoney(d.a), B=Math.round(parseNum(d.b)), C=parseTasa(d.c);
+  const k=thisMonth(), mm=S.months[k]; const cc=mm?calc(mm):null;
+  if(h==="alcanza"){ if(!A) return ""; if(!cc) return "";
+    const r=meAlcanza(A,{hoy:cc.quedaHoy, queda:cc.libre-cc.gastado, dias:cc.rest});
+    const txt = r.nivel==="ok" ? `Sí te alcanza hoy. Te quedarían <b>${money(r.resto)}</b> para el resto del día.`
+      : r.nivel==="ajusta" ? `Hoy no, pero el mes sí aguanta: después tendrías <b>${money(r.porDia)}</b> por día hasta fin de mes.`
+      : `No te alcanza este mes: te faltarían <b>${money(r.falta)}</b>. ¿Puedes esperar o ahorrarlo?`;
+    return `<div class="pita-v ${r.nivel}">${pita(34,r.nivel==="no"?"pensando":"fiesta")}<p>${txt}</p></div>${r.nivel!=="no"?`<button class="btn small primary" data-act="pitaAnotar">${ic("sumar")} Anotar este gasto</button>`:""}`; }
+  if(h==="cuotas"){ if(!A||!B) return ""; const tm = !C ? 0 : (C>6 ? mvDeEa(C) : C/100); const r=cuotaFija(A,B,tm); if(!r) return "";
+    return `<div class="pita-v ${r.intereses>A*0.15?"ajusta":"ok"}">${pita(34,"pensando")}<p>Pagarías <b>${money(r.cuota)}</b> al mes. En total <b>${money(r.total)}</b>: <b>${money(r.intereses)}</b> son intereses${C?` (tomé ${(tm*100).toFixed(2).replace(".",",")} % mensual)`:""}.</p></div>`; }
+  if(h==="dividir"){ const r=dividir(A,B||1,C||0); if(!r) return "";
+    return `<div class="pita-v ok">${pita(34,"fiesta")}<p>Cada persona pone <b>${money(r.cadaRedondo)}</b>${C?`, con la propina incluida (total ${money(r.conPropina)})`:""}.</p></div>`; }
+  if(h==="ahorro"){ const r=planAhorro(A,{meses:B}); if(!r) return "";
+    return `<div class="pita-v ok">${pita(34,"fiesta")}<p>Guarda <b>${money(r.porMes)}</b> cada mes durante ${r.meses} mes${r.meses===1?"":"es"}.</p></div><button class="btn small" data-act="pitaMeta">${ic("sumar")} Crear la meta</button>`; }
+  if(h==="calc"){ const v=calcular(d.expr||""); return v==null||!(d.expr||"").length ? "" : `<div class="pita-v ok"><p>= <b>${money(v)}</b></p></div><button class="btn small" data-act="pitaAnotar">Usar en Anotar</button>`; }
+  return "";
+}
+function pitaLeer(){ const d=S.dlg; if(!d||d.kind!=="pita") return; ["a","b","c"].forEach(x=>{ const i=$("#pi-"+x); if(i) d[x]=i.value; }); const r=$("#pitaRes"); if(r) r.innerHTML=pitaResultado(d); }
+document.addEventListener("input", e=>{ if(e.target && /^pi-[abc]$/.test(e.target.id)) pitaLeer(); });
 // ---------- Compartir el libro ----------
 const ALFA="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // sin letras que se confunden (O/0, I/1)
 function nuevoCodigo(){ const a=new Uint32Array(10); crypto.getRandomValues(a); return [...a].map(x=>ALFA[x%ALFA.length]).join(""); }
@@ -1719,6 +1794,7 @@ const AYUDA = [
  {id:"ahorros", t:"Ahorros, cajitas y CDT", h:`<p>Anota cada cuenta: cuándo la abriste, con cuánto y cuánto rinde (% E.A.). Lo que metes o sacas lo registras en su cuadro. Los CDT dejan de crecer al vencer.</p>`},
  {id:"metas", t:"Metas", h:`<p>Escribe cuánto cuesta lo que quieres y para cuándo. Luego elige qué ahorros suman: verás cuánto te falta y cuánto ahorrar al mes.</p>`},
  {id:"meses", t:"¿Qué pasa cuando cambia el mes?", h:`<p>El mes nuevo se crea solo y copia tus ingresos y gastos fijos. Para ver otro mes toca su nombre arriba. Compara meses en Cuentas, Meses.</p>`},
+ {id:"borrarMes", t:"Borrar un mes que no usaste", h:`<p>Toca el nombre del mes arriba, por ejemplo <b>${cap(monthName(thisMonth()))} ▾</b>. Abajo sale <b>Borrar meses que no usas</b>: toca <b>Borrar</b> en el mes y otra vez para confirmar.</p><p>Tus tarjetas, créditos, ahorros y metas no se borran, y queda una copia de seguridad ese día.</p><p><button class="btn small" data-act="mesSel">Abrir los meses</button></p>`},
  {id:"topes", t:"Topes por categoría", h:`<p>En Cuentas, Egresos, abre <b>Topes del día a día</b> y ponle un máximo al mes a una categoría. Te aviso en Hoy al llegar al 80% y si te pasas.</p>`},
  {id:"calendario", t:"Pagos en tu calendario", h:`<p>En Ajustes, Clave y recordatorios, toca <b>Pagos a mi calendario</b>. Descarga todas las fechas o agrégalas una por una a Google Calendar. Tu celular te avisa el día anterior.</p>`},
  {id:"secciones", t:"Esconder lo que no usas", h:`<p>Si no tienes tarjetas, créditos, préstamos, ahorros o metas, abre esa pestaña vacía y toca <b>Esconder</b>. Para volver a verla: Ajustes, Presupuesto. Si agregas algo, vuelve sola.</p>`},
@@ -1755,7 +1831,7 @@ function vAjustes(){
     <p class="subtle" style="text-align:center;margin-top:18px">Pecuniae Ratio ${VERSION_APP}</p>`;
 }
 // ---------- Libra: la guía en cada pantalla ----------
-const LIBRA_AYUDA={hoy:["hoy","anotar"],ingresos:["ingresos","repetidos"],gastos:["topes","repetidos"],hormiga:["hormiga","topes"],historial:["resumen","meses"],tarjetas:["plan","tarjetas"],creditos:["plan","creditos"],prestamos:["prestamos","pagoabono"],ahorros:["ahorros","emergencia"],metas:["emergencia","metas"],ajustes:["clave","copia"]};
+const LIBRA_AYUDA={hoy:["hoy","anotar"],ingresos:["ingresos","repetidos"],gastos:["topes","repetidos"],hormiga:["hormiga","topes"],historial:["resumen","meses","borrarMes"],tarjetas:["plan","tarjetas"],creditos:["plan","creditos"],prestamos:["prestamos","pagoabono"],ahorros:["ahorros","emergencia"],metas:["emergencia","metas"],ajustes:["clave","copia"]};
 const LIBRA_SALUDO={hoy:"Te digo cuánto puedes gastar hoy y qué te toca pagar.",ingresos:"Aquí va lo que te entra cada mes.",gastos:"Aquí ves todo lo que sale y en qué se va.",hormiga:"Los gastos chiquitos que suman mucho.",historial:"Así te fue mes a mes.",tarjetas:"Te ayudo a salir de deudas pagando menos.",creditos:"Te ayudo a salir de deudas pagando menos.",prestamos:"Lo que le debes a alguien y lo que te deben.",ahorros:"Tu plata guardada y cuánto rinde.",metas:"Para qué ahorras y cuándo llegas.",ajustes:"Tu clave, tus colores y tus datos."};
 function libraUrgente(m,c){ return c.atrasos.length>0 || alertasTopes(m).some(a=>a.nivel==="bad"); }
 function libraTips(tab,m,c){
@@ -1768,6 +1844,8 @@ function libraTips(tab,m,c){
     if(c.ingresos<=0.5) add("warn","Este mes no tienes ingresos anotados. Agrégalos para saber cuánto puedes gastar.","goTab","ingresos","Agregar");
     else if(c.estado==="actual" && c.quedaHoy>=0) add("ok",`Hoy puedes gastar ${money(c.quedaHoy)}. Lo que no gastes se suma a mañana.`);
     else if(c.estado==="actual") add("warn","Tus compromisos superan lo que entra. Revisa tus gastos fijos o anota un ingreso.","deDonde","","¿De dónde sale?");
+    const sinUso=Object.keys(S.months).filter(k=>k<thisMonth() && !(S.months[k].movs||[]).length).sort();
+    if(sinUso.length && m.mes===thisMonth() && !enLibroAjeno()) add("",`No anotaste nada en ${sinUso.map(k=>MESES[+k.slice(5)-1]).join(", ")}. Si no lo usaste, puedes borrarlo.`,"mesSel","","Ver meses");
     const pk=mesAnterior(m.mes); if(pk && m.mes===thisMonth()) add("",`¿Quieres ver cómo cerró ${MESES[+pk.slice(5)-1]}?`,"verResumen",pk,"Ver resumen");
   }else if(tab==="ingresos"){
     add("",`Este mes te entran ${money(c.ingresos)}.`);
@@ -1798,17 +1876,33 @@ function libraTips(tab,m,c){
   }
   return T;
 }
+// Libra explica: las palabras de cada pantalla, en simple
+const GLOSARIO={
+  hoy:[["Hoy puedes gastar","Lo libre del mes dividido entre los días que faltan, menos lo que ya gastaste hoy. Si no gastas, mañana tienes más."],["Disponible","La plata que te queda para pagar lo que falta del mes."],["Falta o Queda","Lo que entra menos todo lo que sale este mes. Si dice Falta, no te alcanza con lo anotado."],["Gasto hormiga","Gastos chiquitos que se repiten (tinto, gaseosa, domicilio) y que juntos pesan mucho."]],
+  ingresos:[["Fijo","Lo que te entra igual cada mes, como el sueldo."],["Variable","Lo que cambia: comisiones, domicilios, ventas. Pon un valor prudente."]],
+  gastos:[["Gasto fijo","Lo que pagas cada mes casi igual: arriendo, servicios, plan del celular."],["Tope","El máximo que quieres gastar en una categoría. Te aviso al 80 %."],["Cada 6 o 12 meses","Lo que pagas pocas veces al año (SOAT, matrícula). Lo reparto mes a mes para que no te sorprenda."]],
+  hormiga:[["Gasto hormiga","Gastos chiquitos del día a día. Uno no se nota; treinta en el mes, sí."]],
+  historial:[["Te sobró","Lo que entró menos lo que salió ese mes."],["Compromisos","Lo que ya estaba comprometido: fijos, cuotas y tarjetas."]],
+  tarjetas:[["Cupo","El máximo que el banco te deja deber en la tarjeta."],["Pago mínimo","Lo menos que puedes pagar sin quedar en mora. Pagar solo eso sale muy caro por los intereses."],["Pago total","Todo lo que debes en la tarjeta. Si lo pagas, no pagas intereses de ese mes."],["Cuota de manejo","Lo que cobra el banco cada mes por tener la tarjeta, la uses o no."],["Tasa E.A. y M.V.","E.A. es el interés de un año; M.V. es el de un mes. 26,8 % E.A. es más o menos 2 % M.V."]],
+  creditos:[["Cuota fija","Pagas lo mismo cada mes; al principio casi todo es interés."],["Capital fijo","Abonas lo mismo a la deuda cada mes y la cuota baja con el tiempo."],["Abono a capital","Plata extra que va directo a la deuda: baja los intereses y acorta el crédito."],["Seguro y otros cargos","Lo que el banco suma a la cuota aparte del interés, como el seguro de vida."],["Tasa de usura","El máximo legal de interés en Colombia. Nadie puede cobrarte más."]],
+  prestamos:[["Préstamo entre personas","Plata que te prestaron o que prestaste a alguien conocido, sin banco."],["Abono","Un pago parcial que baja lo que se debe."]],
+  ahorros:[["Rendimiento E.A.","Lo que te paga el banco por guardar la plata, en un año."],["CDT","Ahorro a un plazo fijo: no la sacas hasta que vence y te paga más."],["Retención en la fuente","Una parte del rendimiento que el banco le pasa a la DIAN."]],
+  metas:[["Fondo de emergencia","Plata para una urgencia. Lo ideal: de 3 a 6 meses de tus gastos."],["Avance","Cuánto llevas de la meta en porcentaje."]],
+  ajustes:[["Libro","Tus cuentas. Si compartes, otra persona anota en el mismo libro."],["Copia de seguridad","Un archivo con todos tus datos para volver atrás si algo sale mal."]],
+};
 function dlgLibra(){
   const m=M(), c=calc(m), tab=S.tab;
-  let tips=libraTips(tab,m,c); const conBoton=tips.filter(x=>x.a); if(conBoton.length>2){ let n=0; tips=tips.filter(x=>!x.a||++n<=2); }
+  let tips=libraTips(tab,m,c); const conBoton=tips.filter(x=>x.a); if(conBoton.length>1){ let n=0; tips=tips.filter(x=>!x.a||++n<=1); }
   tips=tips.slice(0,3);
   const animo=tips.some(x=>x.n==="bad")?"alerta":tips.some(x=>x.n==="ok")?"fiesta":"feliz";
   const ids=(LIBRA_AYUDA[tab]||["inicio"]).filter(id=>AYUDA.some(a=>a.id===id)).slice(0,2);
   const guia=!S.perfil.guia||guiaPendiente();
   return `<div class="lb-top">${libra(76,animo,"vivo")}<div><b class="lb-nom">Hola, soy Libra</b><p class="subtle">${LIBRA_SALUDO[tab]||"Te ayudo con lo que veas aquí."}</p></div></div>
     ${tips.length?`<div class="lb-tips">${tips.map(x=>`<div class="lb-tip ${x.n||""}"><p>${x.t}</p>${x.a?`<button class="btn small" data-act="${x.a}"${x.v?` data-v="${x.v}"`:""}>${x.b}</button>`:""}</div>`).join("")}</div>`:""}
-    <p class="lb-sub">Cómo funciona esta pantalla</p>
-    ${ids.map(id=>{ const a=AYUDA.find(x=>x.id===id); return `<details class="hq-item"><summary>${a.t}</summary><div class="hq-b">${a.h}</div></details>`; }).join("")}
+    <details class="hq-item lb-explica"><summary>${ic("ayuda")} Libra te explica esta pantalla</summary><div class="hq-b">
+      ${ids.map(id=>{ const a=AYUDA.find(x=>x.id===id); return `<h4>${a.t}</h4>${a.h.replace(/<p><button[^]*?<\/button><\/p>/g,"")}`; }).join("")}
+      ${(GLOSARIO[tab]||[]).length?`<h4>Palabras que ves aquí</h4><dl class="glosa">${GLOSARIO[tab].map(([t,d])=>`<dt>${t}</dt><dd>${d}</dd>`).join("")}</dl>`:""}</div></details>
+    <button class="pita-b" data-act="pita" data-v="${["tarjetas","creditos","prestamos"].includes(tab)?"cuotas":["ahorros","metas"].includes(tab)?"ahorro":"alcanza"}">${pita(46,"feliz","vivo")}<span><b>Pita hace la cuenta</b><small>${["tarjetas","creditos","prestamos"].includes(tab)?"¿Cuánto pagarías comprando a cuotas?":["ahorros","metas"].includes(tab)?"¿Cuánto ahorrar al mes para tu meta?":"¿Me alcanza? Dividir una cuenta, calculadora…"}</small></span></button>
     <div class="gbtns lb-pie"><button class="btn ghost" data-act="${guia?"gAbrir":"help"}">${guia?"Armar mi presupuesto conmigo":"Todas las preguntas"}</button></div>`;
 }
 function dlgApariencia(){
@@ -1861,11 +1955,11 @@ function dlgMes(){
   const ks=Object.keys(S.months).sort().reverse(), sig=nextMonth(Object.keys(S.months).sort().pop());
   return `${ks.map(k=>`<button class="aj-f" data-act="elegirMes" data-v="${k}" ${k===S.cur?'aria-current="true"':""}>${ic(k===S.cur?"check":"calendario")}<span>${cap(monthName(k))}${k===thisMonth()?"<small>Este mes</small>":""}</span></button>`).join("")}
     <div class="acciones"><button class="btn" data-act="newMonth">${ic("sumar")} Crear ${monthName(sig)}</button></div>
-    ${(()=>{ const viejos=Object.keys(S.months).filter(k=>k<thisMonth()).sort(); if(!viejos.length) return "";
-      return `<details class="plegable mes-borrar" ${po("borrarMeses")}><summary>Borrar meses anteriores <span class="total">${viejos.length}</span></summary>
-        <p class="hint">Borra ${viejos.map(k=>monthName(k)).join(", ")}. Tus tarjetas, créditos, ahorros y metas no se tocan, y los pagos se revisan desde ${monthName(thisMonth())}.</p>
-        <p class="subtle">Hoy queda una copia automática por si te arrepientes (Ajustes, Tus datos, Copias de seguridad).</p>
-        <button class="btn peligro" data-act="borrarMesesViejos">${ic("borrar")} ${S.confirmViejos?`Toca otra vez para borrar ${viejos.length===1?"1 mes":viejos.length+" meses"}`:`Borrar ${viejos.length===1?"1 mes":viejos.length+" meses"}`}</button></details>`; })()}`;
+    ${(()=>{ const viejos=Object.keys(S.months).filter(k=>k<thisMonth()).sort(); if(!viejos.length || enLibroAjeno()) return "";
+      return `<div class="mes-borrar"><h3 class="cmp-h">${ic("borrar")} Borrar meses que no usas</h3>
+        <p class="hint">Tus tarjetas, créditos, ahorros y metas no se tocan. Hoy queda una copia por si te arrepientes.</p>
+        <div class="mb-lista">${viejos.map(k=>`<div class="mb-f"><span>${cap(monthName(k))}<small>${(S.months[k].movs||[]).length} movimiento${(S.months[k].movs||[]).length===1?"":"s"}</small></span><button class="btn small peligro" data-act="borrarEsteMes" data-v="${k}">${S.confirmMes===k?"Toca otra vez":"Borrar"}</button></div>`).join("")}</div>
+        ${viejos.length>1?`<button class="btn ghost peligro-t" data-act="borrarMesesViejos">${S.confirmViejos?`Toca otra vez para borrar los ${viejos.length}`:`Borrar los ${viejos.length} meses anteriores`}</button>`:""}</div>`; })()}`;
 }
 function dlgMovs(){
   const m=M(), movs=[...m.movs].sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||""));
@@ -1902,9 +1996,9 @@ function renderModal(){
   const d=S.dlg, m=S.cur?M():null;
   const titulo={anotar:"Anotar",dedonde:"¿De dónde sale?",movs:m?`Movimientos de ${MESES[+m.mes.slice(5)-1]}`:"Movimientos",mes:"Elige el mes",apariencia:"Colores",presupuesto:"Presupuesto",
     recordatorios:"Clave y recordatorios",libra:"Libra",nuevaVersion:"Novedades",datos:"Tus datos",importar:"Importar datos",copias:"Copias de seguridad",ayudas:"Ayuda",instalar:"Instalar en el celular",novedades:"Novedades",clave:"Clave de acceso",
-    privAcepta:"Antes de seguir: tu privacidad",anio:"Tu año",compartir:"Compartir",factura:"Escanear factura",privacidad:"Aviso de privacidad",restaurar:"Restaurar una copia",calendario:"Agregar a mi calendario"}[k]||"";
+    privAcepta:"Antes de seguir: tu privacidad",anio:"Tu año",pita:"Pita",compartir:"Compartir",factura:"Escanear factura",privacidad:"Aviso de privacidad",restaurar:"Restaurar una copia",calendario:"Agregar a mi calendario"}[k]||"";
   const cuerpo={anotar:()=>dimelo(M()),dedonde:()=>{ const mm=M(); return deDondeSale(mm,calc(mm)); },movs:dlgMovs,mes:dlgMes,apariencia:dlgApariencia,presupuesto:dlgPresupuesto,recordatorios:dlgRecordatorios,libra:dlgLibra,nuevaVersion:dlgNuevaVersion,
-    datos:dlgDatos,importar:dlgImportar,copias:dlgCopias,ayudas:dlgAyudas,instalar:dlgInstalar,novedades:dlgNovedades,clave:dlgClave,privAcepta:dlgPrivAcepta,anio:dlgAnio,compartir:dlgCompartir,factura:dlgFactura,privacidad:()=>PRIVACIDAD_HTML,restaurar:dlgRestaurar,calendario:dlgCalendario}[k];
+    datos:dlgDatos,importar:dlgImportar,copias:dlgCopias,ayudas:dlgAyudas,instalar:dlgInstalar,novedades:dlgNovedades,clave:dlgClave,privAcepta:dlgPrivAcepta,anio:dlgAnio,pita:dlgPita,compartir:dlgCompartir,factura:dlgFactura,privacidad:()=>PRIVACIDAD_HTML,restaurar:dlgRestaurar,calendario:dlgCalendario}[k];
   el.innerHTML = `<div class="modal ${quieto?"quieto":""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${titulo}">
     <div class="sheet-h"><h2>${titulo}</h2>${k==="privAcepta"?"":`<button class="icon-btn" data-act="helpClose" aria-label="Cerrar">${ic("cerrar")}</button>`}</div>
     <div class="sheet-b">${cuerpo?cuerpo(d):""}</div></div></div>`;
@@ -2686,6 +2780,17 @@ async function accionesNuevas(act,b,e,m){
       S.dlg=null; renderModal(); render(); toast(`Guardé ${money(monto)}${desc?" en "+desc:""}.${nota}`); return true;
     }
     case "compartir": case "codigoCrear": case "codigoCopiar": case "codigoUnir": case "libroAbrir": case "libroSalir": case "miembroQuitar": return accionCompartir(act,b);
+    case "pita": S.help=null; S.dlg={kind:"pita",h:b.dataset.v||"alcanza"}; renderModal(); return true;
+    case "pitaK": { const d=S.dlg, k=b.dataset.v; let x=d.expr||"";
+      if(k==="⌫") x=x.slice(0,-1); else if(k==="="){ const v=calcular(x); if(v!=null) x=String(v).replace(".",","); } else x=(x==="0"?"":x)+k;
+      d.expr=x.slice(0,60); const p=$("#pi-pant"); if(p) p.textContent=d.expr||"0"; const r=$("#pitaRes"); if(r) r.innerHTML=pitaResultado(d); return true; }
+    case "pitaAnotar": { const d=S.dlg; const v = d.h==="calc" ? calcular(d.expr||"") : parseMoney(d.a); if(!(v>0)){ toast("Primero haz la cuenta."); return true; }
+      if(S.cur!==thisMonth()){ S.cur=thisMonth(); render(); }
+      S.voz={texto:String(Math.round(v)),over:{},prev:{},abierto:"",modo:"gasto"}; S.dlg={kind:"anotar"}; renderModal(); setTimeout(()=>{ const i=$("#vozTxt"); if(i){ i.focus(); i.setSelectionRange(0,0); } },80); return true; }
+    case "pitaMeta": { const d=S.dlg, A=parseMoney(d.a), B=Math.round(parseNum(d.b)); if(!(A>0)) return true;
+      const f=new Date(); f.setMonth(f.getMonth()+Math.max(1,B||1)); const id=uid();
+      S.perfil.metas.push({id,nombre:"Mi meta",tipo:"Otro",valor:A,porcentaje:100,fecha:`${f.getFullYear()}-${pad(f.getMonth()+1)}`,extra:0}); savePerfil();
+      S.dlg=null; renderModal(); S.open.add("m:"+id); irATab("metas"); toast("Meta creada. Ponle nombre en Metas."); return true; }
     case "anioVer": S.dlg={kind:"anio",v:b.dataset.v}; renderModal(); return true;
     case "anio": S.help=null; S.dlg={kind:"anio",v:"12"}; renderModal(); return true;
     case "crearFondo": { const c0=calc(S.months[thisMonth()]||M()), v=Math.round(gastoMensual(c0)*3/10000)*10000; if(!v){ toast("Primero anota tus gastos fijos para calcularlo."); return true; }
@@ -2976,6 +3081,15 @@ document.addEventListener("click",async e=>{
     S.cur=thisMonth(); S.dlg=null; render();
     toast(`Borraste ${viejos.length===1?monthName(viejos[0]):viejos.length+" meses"}. Empiezas limpio en ${monthName(thisMonth())}.`); return;
   }
+  if(act==="borrarEsteMes"){
+    const k=b.dataset.v; if(!k || k>=thisMonth() || !S.months[k] || enLibroAjeno()) return;
+    if(S.confirmMes!==k){ S.confirmMes=k; renderModal(); return; }
+    S.confirmMes=null; copiaAuto(true); clearTimeout(pending.get(k)); pending.delete(k); delete S.months[k];
+    try{ await deleteDoc(monthDoc(k)); }catch(err){ console.error(err); setStatus("No se pudo borrar el mes"); }
+    const quedan=Object.keys(S.months).sort(); if(S.perfil.inicio<quedan[0]){ S.perfil.inicio=quedan[0]; savePerfil(); }
+    if(S.cur===k) S.cur=S.months[thisMonth()]?thisMonth():quedan[quedan.length-1];
+    render(); toast(`Borraste ${monthName(k)}.`); return;
+  }
   if(act==="delMonth"){
     if(Object.keys(S.months).length<=1){ toast("Necesitas al menos un mes."); return; }
     if(!S.confirmDel){ S.confirmDel=true; render(); return; }
@@ -2994,6 +3108,7 @@ document.addEventListener("change",async e=>{
     a.activos=e.target.checked; guardarAjusteAvisos(a); renderModal(); clearTimeout(avisoTimer); const r=await programarAvisos(eventosParaAvisos(), money); toast(a.activos?(r.n?`Listo: ${r.n} avisos programados.`:"Listo. Cuando tengas pagos con fecha, te aviso."):"Avisos apagados."); return; }
   if(e.target.id==="avisoAntes"||e.target.id==="avisoDia"){ const a=leerAjusteAvisos(); a[e.target.id==="avisoAntes"?"antes":"dia"]=+e.target.value; guardarAjusteAvisos(a); await programarAvisos(eventosParaAvisos(), money); toast("Hora de los avisos cambiada."); return; }
   if(e.target.id==="huellaOn"){ if(e.target.checked){ const ok=await activarHuella(); e.target.checked=ok; } else { try{ localStorage.removeItem("pr:huella"); }catch(_){} toast("Ya no se abre con huella."); } return; }
+  if(e.target.id==="pitaHerr"){ const d=S.dlg; if(d&&d.kind==="pita"){ S.dlg={kind:"pita",h:e.target.value}; renderModal(); } return; }
   if(e.target.id==="facFile"){ const f=e.target.files&&e.target.files[0]; if(f) leerFacturaUI(f); return; }
   if(e.target.id==="impFile"){ const f=e.target.files&&e.target.files[0]; if(f) prepararImportacion(f); return; }
   if(e.target.dataset && e.target.dataset.imp && S.imp){ S.imp.sel[e.target.dataset.imp]=e.target.checked; return; }
@@ -3183,12 +3298,12 @@ function avisoActualizar(){
   d.querySelector("#updBtn").addEventListener("click",()=>{ try{ flushAll(); }catch(_){} location.reload(); });
 }
 // ---------- ¡Nueva versión! (una vez por versión, en cada dispositivo) ----------
-const NUEVO = {v:"v39", items:[
-  {i:"escanear", t:"Escanea tus facturas", d:"En Anotar: foto, imagen o PDF. Leo el valor, la fecha y dónde compraste."},
-  {i:"personas", t:"Comparte con tu familia", d:"En Ajustes, Compartir: tu pareja anota en el mismo libro desde su celular."},
-  {i:"historial", t:"Tu año", d:"En Cuentas, Meses: cuánto ahorraste, tu mejor mes y qué cambió."},
-  {i:"repetir", t:"Suscripciones solas", d:"Te aviso si algo se cobra cada mes y lo vuelvo fijo con un toque."},
-  {i:"moneda", t:"Otras monedas", d:"«uber 20 dólares» se pasa a pesos con la tasa del día."}]};
+const NUEVO = {v:"v40", items:[
+  {i:"calculadora", t:"Conoce a Pita", d:"Toca a Libra arriba y luego «Pita hace la cuenta»: ¿me alcanza?, cuotas, dividir y más."},
+  {i:"ayuda", t:"Libra te explica", d:"En cada pantalla, toca a Libra: te dice qué significa cada palabra."},
+  {i:"borrar", t:"Borrar un mes es fácil", d:"Toca el mes arriba y, abajo, «Borrar» en el que no usaste."},
+  {i:"escanear", t:"Escanea tus facturas", d:"En Hoy, al lado de Anotar: foto, imagen o PDF."},
+  {i:"personas", t:"Comparte con tu familia", d:"En Ajustes, Compartir."}]};
 function revisarVersionNueva(){
   let vista=null, viejo=false; try{ vista=localStorage.getItem("pr:versionVista"); viejo=!!vista || Object.keys(localStorage).some(k=>k.startsWith("pr:copias:")); }catch(_){ return; }
   const num=v=>+(String(v||"v0").replace(/\D/g,"")||0);
