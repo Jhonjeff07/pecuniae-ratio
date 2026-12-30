@@ -1,7 +1,7 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, reauthenticateWithPopup, reauthenticateWithCredential, signOut, deleteUser, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc, waitForPendingWrites, terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc, updateDoc, writeBatch, onSnapshot, waitForPendingWrites, terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { ahorroEn, proyectarAhorro, metaEstado, TIPOS_AHORRO, TIPOS_META, toDate, addMonths } from "./ahorros.js";
 import { abrirTeclado, cerrarTeclado, crearPin, pinCorrecto, tecladoAbierto, limpiarFallos, mensajeTeclado } from "./clave.js";
 import { interpretar, aprenderDe } from "./frase.js";
@@ -12,6 +12,11 @@ import { ic, icCat, IC_CAT, ponerSprite } from "./iconos.js";
 import { vacio } from "./ilustraciones.js";
 import { leerArchivo, reconocer, escribirXLSX, norm } from "./importar.js";
 import { simularPlan } from "./plan.js";
+import { vigilarControles, cerrarControl } from "./controles.js";
+import { detectarRecurrentes, claveDe } from "./deteccion.js";
+import { resumenAnio, graficaMeses, graficaAcumulado } from "./anio.js";
+import { leerAjusteAvisos, guardarAjusteAvisos, programarAvisos, pedirPermisoAvisos, hayAvisos } from "./avisos.js";
+import { MONEDAS, monedaPor, extraerMoneda, tasaGuardada, guardarTasaManual, actualizarTasas, fechaTasas } from "./monedas.js";
 import { libra } from "./libra.js";
 
 // ---------- Utilidades ----------
@@ -23,6 +28,7 @@ const fmtN = new Intl.NumberFormat("es-CO",{maximumFractionDigits:0});
 const money = v => fmt.format(Math.round(v||0)).replace(/\u00a0/g," ");
 const numTxt = v => (v||v===0) ? fmtN.format(Math.round(v)) : "";
 const parseMoney = s => { const d = String(s==null?"":s).replace(/[^\d-]/g,""); const n = parseInt(d,10); return isNaN(n)?0:n; };
+const parseTasa = s => { const t=String(s==null?"":s).replace(/[\s$]/g,""); const n=parseFloat(/,\d{1,2}$/.test(t)?t.replace(/\./g,"").replace(",","."):t.replace(/\.(?=\d{3}(\D|$))/g,"").replace(",",".")); return isNaN(n)?0:n; };
 const parseNum = s => { const n = parseFloat(String(s==null?"":s).replace(/\s/g,"").replace(",",".")); return isNaN(n)?0:n; };
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => Math.random().toString(36).slice(2,9);
@@ -35,7 +41,7 @@ const monthName = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1]
 const monthShort = k => { const [y,m]=k.split("-").map(Number); return MESES[m-1].slice(0,3)+" "+String(y).slice(2); };
 const nextMonth = k => { let [y,m]=k.split("-").map(Number); m++; if(m>12){m=1;y++;} return y+"-"+pad(m); };
 const LOGO = "icons/logo.svg";
-const VERSION_APP = "v38";
+const VERSION_APP = "v39";
 // Une datos cortos con comas (sin puntos medios)
 const junto = (...xs) => xs.filter(Boolean).join(", ");
 const MIN_FUERA = 5;   // minutos en segundo plano antes de volver a pedir la clave
@@ -88,6 +94,7 @@ function normalizePerfil(p){
   const b=blankPerfil(); for(const k of Object.keys(b)) if(p[k]==null) p[k]=b[k];
   for(const k of Object.keys(b)) if(Array.isArray(b[k])) p[k]=lista(p[k]);
   p.topes=objeto(p.topes); p.planDeudas=objeto(p.planDeudas);
+  p.noFijos=(Array.isArray(p.noFijos)?p.noFijos:[]).filter(x=>typeof x==="string"&&x.length<120).slice(-200);
   if(p.pin!=null && (typeof p.pin!=="object" || typeof p.pin.hash!=="string")) p.pin=null;
   if(mig){ migrarAhorros(p); S.migrado=true; }
   p.ahorros.forEach(a=>{ if(!Array.isArray(a.movs)) a.movs=[]; });
@@ -139,8 +146,13 @@ function confirmSaved(msg, extra=""){
   if(!navigator.onLine){ toast(`${msg} en este dispositivo. Se sube a tu cuenta cuando vuelva el internet.${x}`); return; }
   Promise.all(Object.values(chains)).then(()=>{ const el=$("#status"); toast(el && el.classList.contains("st-bad") ? "No se pudo guardar. Revisa tu conexión." : `${msg} en tu cuenta.${x}`); });
 }
-const monthsCol = () => collection(db,"users",S.user.uid,"meses");
-const monthDoc = k => k==="perfil" ? doc(db,"users",S.user.uid,"perfil","deudas") : doc(db,"users",S.user.uid,"meses",k);
+// Libro que se está viendo: el propio o el de alguien que te invitó
+const libroUid = () => S.libro || S.user.uid;
+const enLibroAjeno = () => !!(S.user && S.libro && S.libro!==S.user.uid);
+const LIBRO_KEY = () => `pr:libro:${S.user?S.user.uid:"x"}`;
+const monthsCol = () => collection(db,"users",libroUid(),"meses");
+const monthDoc = k => k==="perfil" ? doc(db,"users",libroUid(),"perfil","deudas") : doc(db,"users",libroUid(),"meses",k);
+const privadoDoc = () => doc(db,"users",S.user.uid,"privado","clave");
 function savePerfil(){ save("perfil"); }
 function save(k){
   const key = k || S.cur;
@@ -148,6 +160,7 @@ function save(k){
   clearTimeout(pending.get(key));
   setStatus("Guardando…");
   pending.set(key, setTimeout(()=>flush(key), 1200));
+  reprogramarAvisos();
 }
 // Cerrar sesión borra de este dispositivo tus datos guardados (siguen seguros en tu cuenta),
 // para que otra persona que use este celular o computador no los pueda ver.
@@ -161,7 +174,7 @@ async function cerrarSesionSegura(){
   try{ Object.keys(localStorage).filter(k=>k.startsWith("pr:copias:")||k==="pd:tab").forEach(k=>localStorage.removeItem(k)); }catch(_){}
   S.dlg=null; cerrarTeclado(true);
   try{ await signOut(auth); }catch(e){ console.error(e); }
-  if(NATIVA){ try{ await Nativo("FirebaseAuthentication").signOut(); }catch(_){} }
+  if(NATIVA){ try{ await Nativo("FirebaseAuthentication").signOut(); }catch(_){} try{ await Nativo("WidgetPR")?.limpiar(); }catch(_){} try{ const ln=Nativo("LocalNotifications"); const pd=ln&&await ln.getPending(); if(pd&&pd.notifications.length) await ln.cancel({notifications:pd.notifications.map(n=>({id:n.id}))}); }catch(_){} }
   try{ await terminate(db); await clearIndexedDbPersistence(db); }catch(e){ console.error(e); }
   try{ if("caches" in window){ for(const k of await caches.keys()) if(!k.startsWith("presupuesto-")) await caches.delete(k); } }catch(_){}
   location.reload();
@@ -174,15 +187,21 @@ async function borrarCuenta(){
   setStatus("Borrando tu cuenta…");
   for(const k of [...pending.keys()]){ clearTimeout(pending.get(k)); pending.delete(k); }
   try{
-    const ids=new Set(Object.keys(S.months));
-    try{ (await getDocs(monthsCol())).forEach(d=>ids.add(d.id)); }catch(_){}
-    for(const k of [...ids,"perfil"]) await deleteDoc(monthDoc(k));
+    // Siempre se borra TU libro (aunque estés viendo el de otra persona) y tus membresías en otros libros
+    const yo=u.uid, ids=new Set(enLibroAjeno()?[]:Object.keys(S.months));
+    try{ (await getDocs(collection(db,"users",yo,"meses"))).forEach(d=>ids.add(d.id)); }catch(_){}
+    for(const k of ids) await deleteDoc(doc(db,"users",yo,"meses",k));
+    await deleteDoc(doc(db,"users",yo,"perfil","deudas"));
+    try{ await deleteDoc(doc(db,"users",yo,"privado","clave")); }catch(_){}
+    try{ (await getDocs(collection(db,"users",yo,"miembros"))).forEach(d=>deleteDoc(d.ref||doc(db,"users",yo,"miembros",d.id)).catch(()=>{})); }catch(_){}
+    try{ const ls=await getDocs(collection(db,"users",yo,"libros")); for(const d of ls.docs){ await deleteDoc(doc(db,"users",d.id,"miembros",yo)).catch(()=>{}); await deleteDoc(doc(db,"users",yo,"libros",d.id)).catch(()=>{}); } }catch(_){}
     await deleteUser(u);
   }catch(e){ console.error(e); setStatus("No se pudo borrar"); toast("No se pudo borrar tu cuenta. Revisa tu conexión y vuelve a intentarlo."); return; }
   try{ Object.keys(localStorage).filter(k=>k.startsWith("pr:")||k==="pd:tab").forEach(k=>localStorage.removeItem(k)); }catch(_){}
+  desuscribir.forEach(f=>{ try{ f(); }catch(_){} }); desuscribir=[];
   S.dlg=null; cerrarTeclado(true);
   try{ await signOut(auth); }catch(_){}
-  if(NATIVA){ try{ await Nativo("FirebaseAuthentication").signOut(); }catch(_){} }
+  if(NATIVA){ try{ await Nativo("FirebaseAuthentication").signOut(); }catch(_){} try{ await Nativo("WidgetPR")?.limpiar(); }catch(_){} try{ const ln=Nativo("LocalNotifications"); const pd=ln&&await ln.getPending(); if(pd&&pd.notifications.length) await ln.cancel({notifications:pd.notifications.map(n=>({id:n.id}))}); }catch(_){} try{ localStorage.removeItem("pr:huella"); localStorage.removeItem("pr:avisos"); }catch(_){} }
   try{ await terminate(db); await clearIndexedDbPersistence(db); }catch(e){ console.error(e); }
   try{ sessionStorage.setItem("pr:cuentaBorrada","1"); }catch(_){}   // el aviso sale después de recargar
   location.reload();
@@ -194,6 +213,12 @@ function flush(key){
   const src = key==="perfil" ? S.perfil : S.months[key];
   if(!src) return;
   const body = JSON.parse(JSON.stringify(src));
+  if(key==="perfil"){
+    // La clave de la app no va en el libro (lo ven los miembros): se guarda en un documento que solo ve el dueño
+    if(enLibroAjeno()) delete body.pin;
+    else if(S.privadoOk){ const pin=body.pin||null; delete body.pin; const f=JSON.stringify(pin);
+      if(f!==S.pinGuardado) setDoc(privadoDoc(),{pin}).then(()=>{ S.pinGuardado=f; }).catch(e=>console.error(e)); }
+  }
   if(tamDoc(body) > LIMITE_DOC){ setStatus("No se pudo guardar: hay demasiados datos en un solo mes"); toast(`${key==="perfil"?"Tus deudas y ahorros tienen":monthName(key)+" tiene"} demasiados datos para guardarse en la nube. Borra algunos movimientos.`); return; }
   if(!navigator.onLine) setStatus("Sin internet: guardado en este dispositivo, se sube al volver la conexión");
   chains[key] = (chains[key]||Promise.resolve()).then(()=> setDoc(monthDoc(key), body)
@@ -203,6 +228,7 @@ function flush(key){
 function flushAll(){ for(const k of [...pending.keys()]){ clearTimeout(pending.get(k)); flush(k); } }
 window.addEventListener("pagehide", flushAll);
 document.addEventListener("click", e=>{ if(e.target.closest && e.target.closest('.bienvenida [data-act="recargar"]')) location.reload(); });
+vigilarControles();
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") flushAll(); });
 
 async function loadMonths(){
@@ -211,6 +237,41 @@ async function loadMonths(){
   snap.forEach(d=>{ if(/^\d{4}-\d{2}$/.test(d.id)) S.months[d.id] = normalize(d.data()); });
   const p = await getDoc(monthDoc("perfil"));
   S.perfil = p.exists() ? normalizePerfil(p.data()) : null;
+  S.privadoOk=false; S.migrarPin=false;
+  if(enLibroAjeno()){ if(S.perfil) S.perfil.pin=null; try{ const l=await getDoc(doc(db,"users",S.user.uid,"libros",S.libro)); S.libroNombre = l.exists() ? (l.data().nombre||"") : ""; }catch(_){} return; }
+  try{
+    const pv=await getDoc(privadoDoc()); S.privadoOk=true;
+    const pin = pv.exists() && pv.data() ? pv.data().pin : null;
+    if(pin && typeof pin.hash==="string"){ if(S.perfil) S.perfil.pin=pin; S.pinGuardado=JSON.stringify(pin); }
+    else { S.pinGuardado="null"; if(S.perfil && S.perfil.pin) S.migrarPin=true; }
+  }catch(e){ S.privadoOk=false; }   // reglas viejas: la clave sigue en el perfil como antes
+}
+// Cambios hechos desde otro celular o por otra persona del libro, en vivo
+let desuscribir=[];
+function escucharLibro(){
+  desuscribir.forEach(f=>{ try{ f(); }catch(_){} }); desuscribir=[];
+  const tarde = e => { console.error(e); if(e && e.code==="permission-denied" && enLibroAjeno()) perdiAcceso(); };
+  desuscribir.push(onSnapshot(monthsCol(), snap=>{ let cambio=false;
+    snap.docChanges().forEach(ch=>{ const d=ch.doc; if(d.metadata && d.metadata.hasPendingWrites) return; if(!/^\d{4}-\d{2}$/.test(d.id) || pending.has(d.id)) return;
+      if(ch.type==="removed"){ if(S.months[d.id] && Object.keys(S.months).length>1){ delete S.months[d.id]; cambio=true; } return; }
+      const nuevo=normalize(d.data()), viejo=S.months[d.id];
+      if(viejo && (+nuevo.actualizado||0) <= (+viejo.actualizado||0)) return;
+      S.months[d.id]=nuevo; cambio=true; });
+    if(cambio) refrescarRemoto(); }, tarde));
+  desuscribir.push(onSnapshot(monthDoc("perfil"), d=>{ if(!d.exists() || (d.metadata && d.metadata.hasPendingWrites) || pending.has("perfil")) return;
+    const nuevo=normalizePerfil(d.data()); if(S.perfil && (+nuevo.actualizado||0) <= (+S.perfil.actualizado||0)) return;
+    nuevo.pin = enLibroAjeno() ? null : (S.perfil ? S.perfil.pin : null); S.perfil=nuevo; refrescarRemoto(); }, tarde));
+}
+let refrescoPend=false;
+function refrescarRemoto(){
+  const a=document.activeElement;
+  if(a && a.matches && a.matches("input, textarea, select") && a.closest("#app, #modal")){ if(!refrescoPend){ refrescoPend=true; a.addEventListener("blur", ()=>{ refrescoPend=false; setTimeout(refrescarRemoto,50); }, {once:true}); } return; }
+  if(!S.months[S.cur]) S.cur = S.months[thisMonth()] ? thisMonth() : Object.keys(S.months).sort().pop();
+  render(); if(S.dlg && ["movs","anio","compartir"].includes(S.dlg.kind)) renderModal();
+}
+function perdiAcceso(){
+  try{ localStorage.removeItem(LIBRO_KEY()); }catch(_){}
+  toast("Ya no tienes acceso a ese libro. Vuelves al tuyo."); setTimeout(()=>location.reload(), 1600);
 }
 
 // ---------- Arranque ----------
@@ -228,9 +289,11 @@ if(!configured){
     const lt=$(".loader .ltxt");
     if(lt && lt.firstChild) lt.firstChild.nodeValue="Abriendo tus cuentas…";
     else $("#root").innerHTML = LOADER;
+    try{ const l=localStorage.getItem(LIBRO_KEY()); S.libro = l && l!==user.uid ? l : user.uid; }catch(_){ S.libro=user.uid; }
     try{ await loadMonths(); }
-    catch(e){ console.error(e); $("#root").innerHTML = `<div class="screen bienvenida"><div class="login"><img class="logo" src="${LOGO}" alt=""><h1>No se pudieron cargar tus datos</h1><p class="fine" style="margin:12px 0 20px">Revisa tu conexión y vuelve a intentar. Si publicaste la app, revisa que las reglas de Firestore estén publicadas.</p><button class="gbtn" data-act="recargar">Volver a intentar</button></div></div>`; return; }
-    if(!Object.keys(S.months).length){ const k=thisMonth(); S.months[k]=blankMonth(k); save(k); }
+    catch(e){ if(enLibroAjeno()){ try{ localStorage.removeItem(LIBRO_KEY()); }catch(_){} S.libro=user.uid; try{ await loadMonths(); toast("Ya no tienes acceso a ese libro. Abrí el tuyo."); e=null; }catch(e2){ e=e2; } } if(e){ console.error(e); $("#root").innerHTML = `<div class="screen bienvenida"><div class="login"><img class="logo" src="${LOGO}" alt=""><h1>No se pudieron cargar tus datos</h1><p class="fine" style="margin:12px 0 20px">Revisa tu conexión y vuelve a intentar. Si publicaste la app, revisa que las reglas de Firestore estén publicadas.</p><button class="gbtn" data-act="recargar">Volver a intentar</button></div></div>`; return; } }
+    if(!Object.keys(S.months).length && !enLibroAjeno()){ const k=thisMonth(); S.months[k]=blankMonth(k); save(k); }
+    if(!Object.keys(S.months).length){ const k=thisMonth(); S.months[k]=blankMonth(k); }
     if(!S.perfil){ S.perfil=blankPerfil(); const ks0=Object.keys(S.months).sort(); S.perfil.inicio=ks0[0];
       // Cuenta nueva: aceptó el aviso al entrar con Google en la pantalla de inicio
       if(sinDatos()){ S.perfil.privacidad={acepto:true,fecha:todayISO(),version:1,como:"registro"}; S.perfil.novedades=NOVEDADES_ID; }
@@ -243,8 +306,11 @@ if(!configured){
     // Atajos del ícono (mantener presionado en Android): ?accion=anotar o ?accion=pagos
     const acc=new URLSearchParams(location.search).get("accion");
     if(acc){ try{ history.replaceState(null,"",location.pathname); }catch(_){} if(!S.guia){ S.tab="hoy"; S.cur=S.months[thisMonth()]?thisMonth():S.cur; if(acc==="anotar") S.dlg={kind:"anotar"}; } }
-    if(S.perfil.pin) pedirClave();
-    generarRepetidos(); revisarVersionNueva();
+    if(S.migrarPin && S.privadoOk){ S.migrarPin=false; savePerfil(); }
+    if(S.perfil.pin && !enLibroAjeno()) pedirClave();
+    escucharLibro();
+    generarRepetidos(); revisarVersionNueva(); reprogramarAvisos();
+    if(window.__accionPendiente && window.__abrirAccion){ const u=window.__accionPendiente; window.__accionPendiente=null; setTimeout(()=>window.__abrirAccion(u),300); }
     renderShell(); render(); copiaAuto();
     if(S.repAviso){ toast(S.repAviso); S.repAviso=null; }
     if(acc==="pagos") setTimeout(()=>{ const p=$(".pagos"); if(p) p.scrollIntoView({block:"start"}); },80);
@@ -374,7 +440,8 @@ function render(){
   renderMonthSel(); pintarNav();
   const m = M(), c = calc(m);
   const appEl=$("#app"); appEl.className = `vista-${S.tab}${["ingresos","gastos","hormiga","historial","tarjetas","creditos","prestamos","ahorros","metas"].includes(S.tab)?" columnas":""}`;
-  appEl.innerHTML = (S.tab==="hoy" ? bannerUnico() : "") + bannerOcultar(S.tab) + views[S.tab](m,c);
+  const ajeno = enLibroAjeno() ? `<div class="libro-ajeno" role="note">${ic("personas")}<span>Libro de <b>${esc(S.libroNombre||"otra persona")}</b></span><button class="btn small ghost" data-act="libroAbrir" data-v="${S.user.uid}">Ir al mío</button></div>` : "";
+  appEl.innerHTML = ajeno + (S.tab==="hoy" ? bannerUnico() : "") + bannerOcultar(S.tab) + views[S.tab](m,c);
   const ld=$("#libraDot"); if(ld) ld.hidden=!libraUrgente(m,c);
   renderModal();
 }
@@ -474,13 +541,13 @@ function vHoy(m,c){
   const e=egresosDe(c), quedaMes=c.ingresos-e.total-c.aportes;
   const movs=[...m.movs].sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||""));
   return `<div class="hoy-grid"><div class="hoy-a"><section class="hero" aria-label="Hoy">${hero}${alertaHoy(m,c)}</section>
-    ${m.mes===thisMonth()?`<button class="btn primary anotar-b" data-act="anotar">${ic("sumar")} Anotar gasto o ingreso</button>`:""}
+    ${m.mes===thisMonth()?`<div class="anotar-fila"><button class="btn primary anotar-b" data-act="anotar">${ic("sumar")} Anotar gasto o ingreso</button><button class="btn anotar-fac" data-act="facHoy" aria-label="Escanear una factura">${ic("escanear")}</button><input type="file" id="facFile" accept="image/*,application/pdf,.pdf" hidden></div>`:""}
     <div class="libro" role="group" aria-label="Resumen del mes">
       <div class="lib-f"><span>Entra</span><b class="num c-ingreso">${money(c.ingresos)}</b></div>
       <div class="lib-f"><span>Sale</span><b class="num">${money(e.total)}</b></div>
       <div class="lib-f"><span>${quedaMes>=0?"Queda":"Falta"}</span><b class="num ${quedaMes<0?"c-gasto":""}">${money(Math.abs(quedaMes))}</b></div>
     </div>${detalleMes(m,c,true)}</div><div class="hoy-b">
-    ${vPagos(m,c)}
+    ${vPagos(m,c)}${sugerenciaFijo(m)}
     <section class="panel">
       <div class="listhead"><h2>Movimientos</h2></div>
       ${movList(m,movs.slice(0,3))}
@@ -597,11 +664,12 @@ function ultimoValor(cat){
 }
 // ---------- Cómo va todo ----------
 function barra(p,cls=""){ return `<div class="bar"><span class="${cls}" style="width:${Math.max(0,Math.min(100,p*100)).toFixed(1)}%"></span></div>`; }
-function registrarMov(m,{fecha,tipo,monto,desc,cat,medio,cuotas}){
+function registrarMov(m,{fecha,tipo,monto,desc,cat,medio,cuotas,orig}){
   const tarj = medio && medio!=="efectivo" ? S.perfil.tarjetas.find(x=>x.id===medio) : null;
   if(!tarj) medio="efectivo";
   cuotas = tipo==="gasto" && tarj ? Math.max(1,Math.min(120,cuotas||1)) : 1;
   const mov={id:uid(),fecha,tipo,monto,desc:desc||"",cat,medio};
+  if(orig && orig.moneda && +orig.valor>0) mov.orig={moneda:String(orig.moneda).slice(0,3),valor:+orig.valor,tasa:+orig.tasa||0};
   const antes = alertasTopes(m).map(a=>a.cat+a.nivel).join();
   if(cuotas>1){ const cid=uid(); tarj.compras.push({id:cid,fecha,desc:desc||cat,valor:monto,cuotas,primerCobro:"",movId:mov.id}); mov.cuotas=cuotas; mov.compraId=cid; savePerfil(); }
   m.movs.push(mov);
@@ -641,6 +709,17 @@ function vozInterpretar(){
   if(o.medio!=null){ r.medio=o.medio; r.medioDuda=false; r.medioNombre = o.medio==="efectivo"?"":((S.perfil.tarjetas.find(t=>t.id===o.medio)||{}).nombre||""); }
   if(r.tipo==="ingreso"){ r.medio="efectivo"; r.cuotas=1; }
   if(r.medio==="efectivo") r.cuotas=1;
+  // Otra moneda: «uber 20 dólares» → valor en dólares por la tasa del día
+  const xm = o.moneda==="COP" ? null : extraerMoneda(v.texto);
+  const mon = o.moneda && o.moneda!=="COP" ? o.moneda : (xm&&xm.moneda);
+  if(mon){
+    const orig = o.montoOrig || (xm&&xm.moneda===mon ? xm.valor : (xm?xm.valor:r.monto)) || 0;
+    const tasa = o.tasa || tasaGuardada(mon);
+    r.moneda=mon; r.montoOrig=orig; r.tasa=tasa||0;
+    r.monto = o.monto ? o.monto : (tasa ? Math.round(orig*tasa) : 0);
+    if(xm && o.desc==null){ const lim=interpretar(xm.resto,{hoy:todayISO(),tarjetas:[],aprendido:{}}); r.desc=lim.desc||r.desc.replace(monedaPor(mon).re,"").trim(); }
+    if(!tasa) actualizarTasas().then(()=>{ if(S.dlg&&S.dlg.kind==="anotar") vozPintar(); }).catch(()=>{});
+  }
   return r;
 }
 function dimelo(m){
@@ -657,6 +736,7 @@ function dimelo(m){
       ${SR && !S.vozSinMic ? `<button class="mic ${v.escuchando?"on":""}" data-act="vozMic" aria-label="${v.escuchando?"Dejar de escuchar":"Hablar"}" aria-pressed="${!!v.escuchando}">${ic("microfono")}</button>`:""}
     </div>
     <div id="vozChips">${vozChips()}</div>
+    <input type="file" id="facFile" accept="image/*,application/pdf,.pdf" hidden>
   </div>`;
 }
 function vozChips(){
@@ -673,6 +753,7 @@ function vozChips(){
   const ayer=(()=>{const d=new Date();d.setDate(d.getDate()-1);return d.toISOString().slice(0,10);})();
   items.push(["fecha", `${ic("calendario")} ${!r.fecha||r.fecha===hoy?"Hoy":r.fecha===ayer?"Ayer":fechaCorta(r.fecha)}`, "", "vozFecha"]);
   items.push(["desc", r.desc?`“${esc(r.desc)}”`:`${ic("editar")} Descripción`, "txt", "vozDesc"]);
+  if(r.moneda) items.push(["moneda", `${ic("moneda")} ${monedaPor(r.moneda).s} ${String(r.montoOrig).replace(".",",")}${r.tasa?` × ${numTxt(r.tasa)}`:" · falta la tasa"}`, r.tasa?"":"falta", "vozMoneda"]);
   const prev=v.prev||{}, now={};
   const html = items.map(([k,label,cl,act],i)=>{ now[k]=label; const nuevo = prev[k]!==label;
     return `<button class="vchip ${cl} ${nuevo?"pop":""}" style="--i:${i}" data-act="${act}" title="Toca para cambiar">${label}</button>`; }).join("");
@@ -681,6 +762,12 @@ function vozChips(){
   if(v.abierto==="cat"){ const list = r.tipo==="ingreso"?CAT_ING:r.tipo==="hormiga"?CAT_HORMIGA:CAT_MOV;
     picker=`<div class="vpick">${list.map(x=>`<button class="vopt ${x===r.cat?"on":""}" data-act="vozCatSel" data-v="${esc(x)}">${icCat(x)} ${esc(x)}</button>`).join("")}</div>`; }
   if(v.abierto==="fecha") picker=`<div class="vpick vedit"><label>Fecha<input id="vozFechaIn" type="date" min="${thisMonth()}-01" max="${hoy}" value="${r.fecha||hoy}"></label><button class="btn primary small" data-act="vozFechaOk">Listo</button></div>`;
+  if(v.abierto==="moneda"){ const mon=r.moneda||"USD", f=fechaTasas();
+    picker=`<div class="vpick vedit vmon"><div class="vmon-l">${[["COP","Pesos"],...MONEDAS.map(m=>[m.c,m.n])].map(([c,n])=>`<button class="vopt ${c===(r.moneda||"COP")?"on":""}" data-act="vozMonSel" data-v="${c}">${c==="COP"?"$":monedaPor(c).s} ${esc(n)}</button>`).join("")}</div>
+      ${r.moneda?`<label>Valor en ${esc(monedaPor(mon).n.toLowerCase())}<input id="vozMonVal" inputmode="decimal" value="${String(r.montoOrig||"").replace(".",",")}"></label>
+      <label>1 ${esc(monedaPor(mon).s)} son (pesos)<input id="vozMonTasa" inputmode="decimal" value="${r.tasa?String(r.tasa).replace(".",","):""}" placeholder="Ej: 3.950"></label>
+      <p class="subtle">${f?`Tasa del ${fechaCorta(f)}; cámbiala si tu banco cobró otra.`:"Sin conexión no tengo la tasa: escríbela."}</p>
+      <button class="btn primary small" data-act="vozMonOk">Listo</button>`:""}</div>`; }
   if(v.abierto==="cuotas") picker=`<div class="vpick vedit"><label>¿En cuántas cuotas?<input id="vozCuotasIn" inputmode="numeric" value="${r.cuotas||1}"></label><button class="btn primary small" data-act="vozCuotasOk">Listo</button></div>`;
   if(v.abierto==="monto") picker=`<div class="vpick vedit"><label>Valor<input id="vozMontoIn" inputmode="numeric" autocomplete="off" value="${r.monto?numTxt(r.monto):""}" placeholder="Ej: 15.000"></label><button class="btn primary small" data-act="vozMontoOk">Listo</button></div>`;
   if(v.abierto==="desc") picker=`<div class="vpick vedit"><label>Descripción<input id="vozDescIn" autocomplete="off" value="${esc(r.desc||"")}" placeholder="Ej: almuerzo"></label><button class="btn primary small" data-act="vozDescOk">Listo</button></div>`;
@@ -698,8 +785,9 @@ function vozRapidos(){
   let top=Object.entries(cuenta).sort((a,b)=>b[1]-a[1]).map(([k])=>k).filter(k=>H_TXT[k]).slice(0,1);
   if(!top.length) top=["Tinto o café"];
   const lista = v.todos ? CAT_HORMIGA : top;
+  const fac = v.todos ? `<button class="vrb" data-act="facAbrir">${ic("escanear")}<span>Factura</span><small>foto o PDF</small></button>` : "";
   return `<div class="vrap-h"><span>Hormiga rápida</span></div>
-    <div class="vrap">${lista.map(k=>{ const u=ultimoValor(k); return boton(IC_CAT[k]||"hormiga", H_CORTO[k]||k, `${H_TXT[k]||k}${u?" "+u:""}`, k, u?money(u):""); }).join("")}${v.todos?"":`<button class="vrb" data-act="vozTodos" aria-expanded="false">${ic("mas")}<span>Más atajos</span><small>${CAT_HORMIGA.length}</small></button>`}</div>`;
+    <div class="vrap">${fac}${lista.map(k=>{ const u=ultimoValor(k); return boton(IC_CAT[k]||"hormiga", H_CORTO[k]||k, `${H_TXT[k]||k}${u?" "+u:""}`, k, u?money(u):""); }).join("")}${v.todos?"":`<button class="vrb" data-act="vozTodos" aria-expanded="false">${ic("mas")}<span>Más atajos</span><small>${CAT_HORMIGA.length}</small></button>`}</div>`;
 }
 function vozPintar(){ const el=$("#vozChips"); if(el) el.innerHTML=vozChips();
   const f=$("#vozMontoIn")||$("#vozDescIn")||$("#vozCuotasIn")||$("#vozFechaIn"); if(f){ f.focus(); if(f.select) try{ f.select(); }catch(_){} }
@@ -730,7 +818,7 @@ function movList(m,list,o={}){
   return `<div class="mov-list">${list.map(x=>{ const ing=x.tipo==="ingreso", nom=x.desc||x.cat||"Movimiento";
     return `<div class="mov ${o.borrar?"":"sin-b"}">
       <span class="mov-i ${x.tipo}" aria-hidden="true">${x.tipo==="hormiga"?icCat(x.cat||"Gastos hormiga"):icCat(x.cat)}</span>
-      <span class="mov-t"><span>${esc(nom)}</span><span class="d">${junto(x.fecha?fechaMini(x.fecha):"", x.repId?"se anotó solo":"", x.tipo==="hormiga"?"hormiga":"", x.medio&&x.medio!=="efectivo"?esc(tname(x.medio)):"", +x.cuotas>1?`${x.cuotas} cuotas`:"")}</span></span>
+      <span class="mov-t"><span>${esc(nom)}</span><span class="d">${junto(x.fecha?fechaMini(x.fecha):"", x.repId?"se anotó solo":"", x.tipo==="hormiga"?"hormiga":"", x.medio&&x.medio!=="efectivo"?esc(tname(x.medio)):"", +x.cuotas>1?`${x.cuotas} cuotas`:"", x.orig&&monedaPor(x.orig.moneda)?`${monedaPor(x.orig.moneda).s} ${String(x.orig.valor).replace(".",",")}`:"")}</span></span>
       <b class="num amt ${x.tipo}">${ing?"+":"−"}${money(x.monto)}</b>
       ${o.borrar?`<button class="icon-btn" data-act="del" data-c="movs" data-id="${x.id}" aria-label="Borrar ${esc(nom)}, ${money(x.monto)}">${ic("borrar")}</button>`:""}
     </div>`; }).join("")}</div>`;
@@ -863,9 +951,11 @@ function vSuscripciones(m){
         <span class="susc-t"><b>${esc(g.nombre||"Sin nombre")}</b><small>${f?`Se cobra el ${fechaCorta(f)}${d===0?", hoy":d===1?", mañana":d<=7?`, en ${d} días`:""}`:`<span class="warnc">Falta el día de cobro</span>`}</small></span>
         <span class="susc-v num">${+g.monto?money(g.monto):"<span class='warnc'>sin valor</span>"}<small>${FREQ_TXT(g.frec)}</small></span></button>`; }).join("")}</div>`
     : `<p class="subtle">¿Netflix, Spotify, el plan del celular? Agrégalos y te aviso antes de cada cobro.</p>`;
+  const det = m.mes===thisMonth() ? sugerenciasFijo() : [];
+  const detH = det.length ? `<div class="sug-lista"><p class="subtle">Encontré en tus movimientos:</p>${det.slice(0,5).map(d=>`<div class="sug-f"><span><b>${esc(d.nombre)}</b><small>${money(d.monto)} cerca del día ${d.dia} · ${d.meses} meses</small></span><button class="btn small" data-act="fijoSi" data-k="${esc(d.clave)}">Volverlo fijo</button></div>`).join("")}</div>` : "";
   return `<details class="plegable susc-det" ${S.verSubs?"open":""}><summary>Suscripciones${subs.length?` <span class="total num">${money(alMes)} al mes</span>`:""}</summary>
     ${subs.length?`<p class="hint">Al año son <b class="num">${money(alMes*12)}</b>.</p>`:""}
-    ${lista}
+    ${detH}${lista}
     ${pop.length?`<p class="subtle" style="margin:14px 0 4px">Agregar rápido:</p><div class="suscpop">${pop.map(([n])=>`<button class="chip" data-act="subAdd" data-v="${esc(n)}">${esc(n)}</button>`).join("")}<button class="chip" data-act="subAdd" data-v="">${ic("sumar")} Otra</button></div>`:""}
   </details>`;
 }
@@ -1181,6 +1271,24 @@ const META_AYUDA = {"Carro o moto":"Si lo vas a financiar, pon en % la cuota ini
   "Viaje":"","Estudio":"","Otro":""};
 // ---------- Fondo de emergencia ----------
 const gastoMensual = c => Math.max(0, c.gasTotal+c.tarComp+c.creComp+c.prestComp+Math.max(c.proyGasto||0, c.gastado||0));
+// Suscripciones y cobros que se repiten, detectados en tus movimientos
+function sugerenciasFijo(){ try{ return detectarRecurrentes(S.months, thisMonth(), S.perfil.noFijos||[]); }catch(e){ console.error(e); return []; } }
+function sugerenciaFijo(m){
+  if(m.mes!==thisMonth()) return "";
+  const d=sugerenciasFijo()[0]; if(!d) return "";
+  return `<div class="lb-card sug-fijo">${libra(40,"pensando")}<div><b>¿Pagas ${esc(d.nombre)} cada mes?</b>
+    <p>Lo vi ${d.meses} meses, unos <b class="num">${money(d.monto)}</b> cerca del día ${d.dia}. Si lo vuelvo fijo, te aviso antes del cobro.</p>
+    <div class="acciones"><button class="btn small primary" data-act="fijoSi" data-k="${esc(d.clave)}">Volverlo fijo</button><button class="btn small ghost" data-act="fijoNo" data-k="${esc(d.clave)}">No es fijo</button></div></div></div>`;
+}
+function volverFijo(clave){
+  const d=sugerenciasFijo().find(x=>x.clave===clave); if(!d) return null;
+  const k=thisMonth(), m=S.months[k]; if(!m) return null;
+  const id=uid(); m.gastos.push({id,nombre:d.nombre,monto:d.monto,frec:"mensual",cat:d.cat,tipo:"fijo",medio:"efectivo",dia:d.dia});
+  // lo que ya anotaste este mes cuenta como el pago de ese fijo (no se cuenta dos veces)
+  const ya=m.movs.filter(x=>x.tipo!=="ingreso" && x.desc && claveDe(x.desc)===clave);
+  if(ya.length){ if(!m.pagados) m.pagados={}; m.pagados[id]={fecha:ya[0].fecha,valor:sum(ya,x=>+x.monto||0)}; m.movs=m.movs.filter(x=>!ya.includes(x)); }
+  save(k); return d;
+}
 function fondoCard(c){
   if(S.perfil.metas.some(x=>x.tipo==="Fondo de emergencia")) return "";
   const c0=calc(S.months[thisMonth()]||M()), g=gastoMensual(c0), v=Math.round(g*3/10000)*10000;
@@ -1271,6 +1379,156 @@ function fraseResumen(m,c,pm,pc){
   }
   return sobra>=0 ? `Te sobraron <b>${money(sobra)}</b> después de pagar y gastar.` : `Saliste <b>${money(-sobra)}</b> más de lo que entró.`;
 }
+// ---------- Compartir el libro ----------
+const ALFA="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // sin letras que se confunden (O/0, I/1)
+function nuevoCodigo(){ const a=new Uint32Array(10); crypto.getRandomValues(a); return [...a].map(x=>ALFA[x%ALFA.length]).join(""); }
+const codigoBonito = c => c.slice(0,5)+"-"+c.slice(5);
+async function cargarCompartir(){
+  const d=S.dlg; if(!d||d.kind!=="compartir") return;
+  try{
+    const mis=await getDocs(collection(db,"users",S.user.uid,"libros")); d.libros=[]; mis.forEach(x=>d.libros.push({uid:x.id, ...(x.data()||{})}));
+    if(!enLibroAjeno()){ const ms=await getDocs(collection(db,"users",S.user.uid,"miembros")); d.miembros=[]; ms.forEach(x=>d.miembros.push({uid:x.id, ...(x.data()||{})})); }
+    d.cargado=true;
+  }catch(e){ console.error(e); d.cargado=true; d.error=true; }
+  if(S.dlg===d) renderModal();
+}
+function dlgCompartir(d){
+  if(!d.cargado){ setTimeout(cargarCompartir,0); return `<div class="fac-lee">${libra(56,"pensando")}<p class="subtle">Un momento…</p></div>`; }
+  if(d.error) return `<p class="alerta bad">${ic("alerta")}<span>No pude abrir lo de compartir. Revisa tu conexión e inténtalo otra vez.</span></p>`;
+  const libros=d.libros||[];
+  const cambiar = libros.length ? `<h3 class="cmp-h">Libros que puedes abrir</h3><div class="cmp-libros">
+      <button class="cmp-libro ${!enLibroAjeno()?"on":""}" data-act="libroAbrir" data-v="${S.user.uid}">${ic("cuentas")}<span><b>Mi libro</b><small>Tus cuentas</small></span>${!enLibroAjeno()?`<em>Abierto</em>`:""}</button>
+      ${libros.map(l=>`<button class="cmp-libro ${S.libro===l.uid?"on":""}" data-act="libroAbrir" data-v="${esc(l.uid)}">${ic("personas")}<span><b>Libro de ${esc(l.nombre||"otra persona")}</b><small>Te uniste el ${fechaCorta(l.desde||todayISO())}</small></span>${S.libro===l.uid?`<em>Abierto</em>`:""}</button>`).join("")}</div>` : "";
+  if(enLibroAjeno()) return `<p class="hint">Estás viendo y anotando en el libro de <b>${esc(S.libroNombre||"otra persona")}</b>. Lo que cambies, lo ve esa persona.</p>${cambiar}
+    <button class="btn ghost peligro-t" data-act="libroSalir">${ic("salir")} ${d.confirmarSalir?"Toca otra vez para salir de este libro":"Salir de este libro"}</button>`;
+  const miembros=d.miembros||[];
+  const inv = d.codigo ? `<div class="cmp-codigo"><p class="subtle">Pásale este código. Sirve una sola vez y vence en 24 horas.</p>
+      <p class="cmp-num" aria-label="Código ${d.codigo.split("").join(" ")}">${codigoBonito(d.codigo)}</p>
+      <div class="acciones"><button class="btn primary" data-act="codigoCopiar">${ic("copia")} Copiar</button><a class="btn ghost" href="https://wa.me/?text=${encodeURIComponent(`Te invito a mi presupuesto en Pecuniae Ratio. Abre la app, ve a Ajustes, Compartir, y escribe el código ${codigoBonito(d.codigo)} (vence en 24 horas). https://jhonjeff07.github.io/pecuniae-ratio/`)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></div></div>`
+    : `<button class="btn primary" data-act="codigoCrear">${ic("sumar")} Invitar con un código</button>`;
+  return `<p class="hint">Invita a tu pareja o a tu familia: verán y anotarán en tu mismo libro, cada uno desde su celular con su cuenta de Google. Tu clave de la app no se comparte.</p>
+    ${inv}
+    ${miembros.length?`<h3 class="cmp-h">Personas en tu libro</h3><div class="cmp-mb">${miembros.map(m=>`<div class="cmp-m">${ic("personas")}<span><b>${esc(m.nombre||"Sin nombre")}</b><small>${esc(m.correo||"")}</small></span>
+      <button class="btn small ghost" data-act="miembroQuitar" data-v="${esc(m.uid)}">${d.quitar===m.uid?"Toca otra vez":"Quitar"}</button></div>`).join("")}</div>`:""}
+    <h3 class="cmp-h">¿Te invitaron?</h3>
+    <div class="cmp-unir"><input id="cmpCodigo" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="ABCDE-FGH23" aria-label="Código de invitación"><button class="btn" data-act="codigoUnir">Unirme</button></div>
+    ${cambiar}`;
+}
+async function abrirLibro(uid, nombre){
+  S.libro=uid; S.libroNombre=nombre||""; try{ if(uid===S.user.uid) localStorage.removeItem(LIBRO_KEY()); else localStorage.setItem(LIBRO_KEY(),uid); }catch(_){}
+  flushAll(); desuscribir.forEach(f=>{ try{ f(); }catch(_){} }); desuscribir=[];
+  S.dlg=null; renderModal(); $("#app").innerHTML=LOADER;
+  try{ await loadMonths(); }catch(e){ console.error(e); if(uid!==S.user.uid){ toast("No tienes acceso a ese libro."); return abrirLibro(S.user.uid); } }
+  if(!Object.keys(S.months).length){ const k=thisMonth(); S.months[k]=blankMonth(k); if(!enLibroAjeno()) save(k); }
+  if(!S.perfil){ S.perfil=blankPerfil(); if(!enLibroAjeno()) savePerfil(); }
+  if(!S.months[thisMonth()] && Object.keys(S.months).sort().pop() < thisMonth()) newMonth(true);
+  S.cur = S.months[thisMonth()] ? thisMonth() : Object.keys(S.months).sort().pop();
+  S.tab="hoy"; S.open=new Set(); escucharLibro(); renderShell(); render();
+  toast(enLibroAjeno()?`Abriste el libro de ${S.libroNombre||"otra persona"}.`:"Abriste tu libro.");
+}
+async function accionCompartir(act,b){
+  const d=S.dlg;
+  if(act==="compartir"){ S.help=null; S.dlg={kind:"compartir"}; renderModal(); return true; }
+  if(act==="codigoCrear"){ const c=nuevoCodigo();
+    try{ await setDoc(doc(db,"invitaciones",c),{dueno:S.user.uid, nombre:((S.user.displayName||"").split(" ")[0]||"Alguien").slice(0,40), vence:Date.now()+24*3600000, usada:false}); d.codigo=c; renderModal(); }
+    catch(e){ console.error(e); toast(e&&e.code==="permission-denied"?"Compartir aún no está activo. Inténtalo más tarde.":"No pude crear el código. Revisa tu conexión."); } return true; }
+  if(act==="codigoCopiar"){ try{ await navigator.clipboard.writeText(codigoBonito(d.codigo)); toast("Código copiado."); }catch(_){ toast(`Tu código: ${codigoBonito(d.codigo)}`); } return true; }
+  if(act==="codigoUnir"){ const c=(($("#cmpCodigo")||{}).value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+    if(c.length!==10 || [...c].some(x=>!ALFA.includes(x))){ toast("El código tiene 10 letras y números, como ABCDE-FGH23."); return true; }
+    try{
+      const iv=await getDoc(doc(db,"invitaciones",c)); const x=iv.exists()?iv.data():null;
+      if(!x){ toast("Ese código no existe. Revisa que esté bien escrito."); return true; }
+      if(x.dueno===S.user.uid){ toast("Ese código es tuyo: pásaselo a la otra persona."); return true; }
+      if(x.usada){ toast("Ese código ya se usó. Pide uno nuevo."); return true; }
+      if(!(x.vence>Date.now())){ toast("Ese código ya venció. Pide uno nuevo."); return true; }
+      const bt=writeBatch(db), hoy=todayISO();
+      bt.set(doc(db,"users",x.dueno,"miembros",S.user.uid),{codigo:c, nombre:(S.user.displayName||"").slice(0,60), correo:(S.user.email||"").slice(0,120), desde:hoy});
+      bt.update(doc(db,"invitaciones",c),{usada:true, usadaPor:S.user.uid});
+      bt.set(doc(db,"users",S.user.uid,"libros",x.dueno),{nombre:String(x.nombre||"").slice(0,40), desde:hoy});
+      await bt.commit();
+      await abrirLibro(x.dueno, x.nombre);
+    }catch(e){ console.error(e); toast(e&&e.code==="permission-denied"?"Ese código ya no sirve. Pide uno nuevo.":"No pude unirte. Revisa tu conexión."); }
+    return true; }
+  if(act==="libroAbrir"){ const uid=b.dataset.v; if(uid===libroUid()){ S.dlg=null; renderModal(); return true; } const l=((d&&d.libros)||[]).find(x=>x.uid===uid); await abrirLibro(uid, l?l.nombre:""); return true; }
+  if(act==="libroSalir"){ if(!d.confirmarSalir){ d.confirmarSalir=true; renderModal(); return true; }
+    const dueno=libroUid();
+    try{ await deleteDoc(doc(db,"users",dueno,"miembros",S.user.uid)); }catch(e){ console.error(e); }
+    try{ await deleteDoc(doc(db,"users",S.user.uid,"libros",dueno)); }catch(e){ console.error(e); }
+    await abrirLibro(S.user.uid); toast("Saliste de ese libro."); return true; }
+  if(act==="miembroQuitar"){ const uid=b.dataset.v; if(d.quitar!==uid){ d.quitar=uid; renderModal(); return true; }
+    try{ await deleteDoc(doc(db,"users",S.user.uid,"miembros",uid)); d.miembros=(d.miembros||[]).filter(m=>m.uid!==uid); d.quitar=null; renderModal(); toast("Esa persona ya no ve tu libro."); }
+    catch(e){ console.error(e); toast("No pude quitarla. Revisa tu conexión."); } return true; }
+  return false;
+}
+// ---------- Escanear factura ----------
+async function leerFacturaUI(file){
+  S.dlg={kind:"factura",estado:"leyendo",pct:0}; renderModal();
+  try{
+    const [{leerFactura},{textoPDF,paginaPDF}] = await Promise.all([import("./lector.js"), import("./pdfcredito.js")]);
+    const r=await leerFactura(file,{textoPDF,paginaPDF,alAvanzar:p=>{ if(!S.dlg||S.dlg.kind!=="factura"||S.dlg.estado!=="leyendo") return; S.dlg.pct=p; const b=$("#facPct"); if(b) b.style.width=Math.max(4,p)+"%"; }});
+    const f=r.factura;
+    if(!S.dlg||S.dlg.kind!=="factura") return;   // la persona cerró la hoja mientras leía
+    S.dlg = f.total ? {kind:"factura",estado:"listo",f} : {kind:"factura",estado:"nada",f};
+  }catch(e){ console.error(e); if(S.dlg&&S.dlg.kind==="factura") S.dlg={kind:"factura",estado:"error",msg:(e&&e.message)||"no pude leerla"}; }
+  renderModal();
+}
+function dlgFactura(d){
+  if(d.estado==="leyendo") return `<div class="fac-lee">${libra(72,"pensando")}<p class="fac-t">Leyendo tu factura…</p>
+    <div class="fac-barra" role="progressbar" aria-label="Leyendo la factura"><i id="facPct" style="width:${Math.max(4,d.pct||0)}%"></i></div>
+    <p class="subtle">Busco el código QR de la DIAN y leo el texto. Todo pasa en tu celular: la foto no se sube.</p></div>`;
+  if(d.estado!=="listo") return `<div class="fac-lee">${libra(64,"alerta")}<p class="fac-t">${d.estado==="error"?"No pude leer ese archivo":"No encontré el valor"}</p>
+    <p class="subtle">${d.estado==="error"?esc(d.msg||""):"Prueba con una foto más cerca, derecha y con buena luz, o anótalo a mano."}</p>
+    <div class="acciones"><button class="btn primary" data-act="facAbrir">${ic("escanear")} Otra foto</button><button class="btn ghost" data-act="anotar">Anotar a mano</button></div>
+    <input type="file" id="facFile" accept="image/*,application/pdf,.pdf" hidden></div>`;
+  const f=d.f, hoy=todayISO(), fecha=f.fecha && f.fecha<=hoy ? f.fecha : hoy;
+  const cats=CAT_GASTO.includes(f.categoria)?CAT_GASTO:[f.categoria,...CAT_GASTO];
+  const tarj=S.perfil.tarjetas||[];
+  return `<div class="fac-ok">
+    <p class="fac-fuente">${ic("check")} ${f.fuente==="qr"?"Leí el código QR de la factura electrónica.":"Leí el texto de la factura."} Revisa y guarda.</p>
+    <div class="row fac-form">
+      <label>Dónde compraste<input id="fac-desc" value="${esc(f.comercio||"")}" placeholder="Ej: D1"></label>
+      <label>Valor<input id="fac-monto" inputmode="numeric" value="${numTxt(f.total)}"></label>
+      <label>Fecha<input type="date" id="fac-fecha" value="${fecha}" max="${hoy}"></label>
+      <label>Categoría<select id="fac-cat">${cats.map(c=>`<option ${c===f.categoria?"selected":""}>${esc(c)}</option>`).join("")}</select></label>
+      ${tarj.length?`<label>Cómo pagaste<select id="fac-medio"><option value="efectivo">Efectivo o débito</option>${tarj.map(t=>`<option value="${t.id}">${esc(t.nombre||"Tarjeta")}</option>`).join("")}</select></label>`:""}
+    </div>
+    ${f.nit?`<p class="subtle">NIT ${esc(f.nit)}${f.cufe?" · factura electrónica":""}</p>`:""}
+    <div class="acciones"><button class="btn primary" data-act="facGuardar">${ic("check")} Guardar gasto</button><button class="btn ghost" data-act="facAbrir">Otra foto</button></div>
+    <input type="file" id="facFile" accept="image/*,application/pdf,.pdf" hidden></div>`;
+}
+// ---------- Tu año ----------
+function filaMes(k){
+  const m=S.months[k], c=calc(m), e=egresosDe(c), cats={};
+  m.gastos.forEach(g=>{ const v=(+g.monto||0)*factor(g.frec,k); if(v>0) cats[g.cat||"Otros"]=(cats[g.cat||"Otros"]||0)+v; });
+  Object.entries(gastoPorCategoria(m)).forEach(([cat,v])=>{ cats[cat]=(cats[cat]||0)+v; });
+  const deu=c.tarComp+c.creComp+c.prestComp; if(deu>0.5) cats["Pagos de deudas"]=(cats["Pagos de deudas"]||0)+deu;
+  return {k, ing:c.ingresos, sale:e.total, horm:c.hormiga||0, int:c.interesesMes||0, cats};
+}
+function dlgAnio(d){
+  const ks=Object.keys(S.months).filter(k=>k<=thisMonth()).sort();
+  if(!ks.length) return vacio("rollo","Cuando tengas meses con datos, aquí ves tu año.");
+  const anios=[...new Set(ks.map(k=>k.slice(0,4)))].reverse();
+  const sel=d.v||"12";
+  const lista = sel==="12" ? ks.slice(-12) : ks.filter(k=>k.startsWith(sel));
+  const filas=lista.map(filaMes), r=resumenAnio(filas);
+  if(!r) return vacio("rollo","No hay meses con datos en ese año.");
+  const chips=`<div class="an-chips" role="group" aria-label="Periodo">${[["12","Últimos 12 meses"],...anios.map(a=>[a,a])].map(([v,l])=>`<button class="chip ${v===sel?"on":""}" data-act="anioVer" data-v="${v}" aria-pressed="${v===sel}">${l}</button>`).join("")}</div>`;
+  const pct=Math.round(r.tasa*100);
+  const veredicto = r.ahorro>=0 ? `Te quedó el <b>${pct}%</b> de lo que entró.` : `Saliste <b class="num">${money(-r.ahorro)}</b> por encima de lo que entró.`;
+  const cambio = (x,sube) => `<li><span>${esc(x.cat)}</span><b class="num ${sube?"c-gasto":"c-ingreso"}">${sube?"+":"−"}${money(Math.abs(x.dif))} <small>al mes</small></b></li>`;
+  const maxTop=r.top.length?r.top[0].total:1;
+  return `${chips}
+    <div class="an-hero"><p class="hero-l">${sel==="12"?"En los últimos "+r.mesesConDatos+" meses":"En "+sel} ${r.ahorro>=0?"ahorraste":"te faltó"}</p>
+      <p class="hero-n num ${r.ahorro<0?"neg":""}">${money(Math.abs(r.ahorro))}</p><p class="hero-s">${veredicto}</p></div>
+    <div class="libro an-libro"><div class="lib-f"><span>Entró</span><b class="num c-ingreso">${money(r.ing)}</b></div><div class="lib-f"><span>Salió</span><b class="num">${money(r.sale)}</b></div><div class="lib-f"><span>Hormiga</span><b class="num">${money(r.horm)}</b></div></div>
+    <h3 class="an-h">Mes a mes</h3><div class="an-scroll">${graficaMeses(filas,money)}</div>
+    <p class="an-ley"><span class="dot" style="background:var(--ingreso)"></span>Entró <span class="dot" style="background:var(--gasto)"></span>Salió</p>
+    ${r.mejor&&r.peor&&r.mejor.k!==r.peor.k?`<div class="an-mm"><div><small>Mejor mes</small><b>${cap(monthName(r.mejor.k))}</b><span class="num c-ingreso">${money(r.mejor.ing-r.mejor.sale)}</span></div><div><small>Mes más duro</small><b>${cap(monthName(r.peor.k))}</b><span class="num ${r.peor.ing-r.peor.sale<0?"c-gasto":""}">${money(r.peor.ing-r.peor.sale)}</span></div></div>`:""}
+    <h3 class="an-h">Lo que llevas ahorrado</h3><div class="an-scroll">${graficaAcumulado(r.acumulado,money)}</div>
+    ${r.top.length?`<h3 class="an-h">En qué se fue</h3><ul class="an-top">${r.top.map(t=>`<li><span>${esc(t.cat)}</span><span class="an-barra"><i style="width:${Math.max(3,Math.round(t.total/maxTop*100))}%"></i></span><b class="num">${money(t.total)}</b></li>`).join("")}</ul>`:""}
+    ${r.sube.length||r.baja.length?`<h3 class="an-h">Qué cambió en los últimos 3 meses</h3><ul class="an-cambios">${r.sube.map(x=>cambio(x,true)).join("")}${r.baja.map(x=>cambio(x,false)).join("")}</ul>`:""}
+    ${r.int>0.5?`<p class="hint">Pagaste <b class="num">${money(r.int)}</b> de intereses en este periodo.</p>`:""}`;
+}
 function resumenMes(m,c){
   const pk=mesAnterior(m.mes), pm=pk?S.months[pk]:null, pc=pm?calc(pm):null;
   const e=egresosDe(c), sobra=c.ingresos-e.total-c.aportes;
@@ -1327,7 +1585,7 @@ function vHistorial(m,c){
       if(c.estado==="actual" && dd===hoyN) cls+=" today";
       cells+=`<div class="day ${cls}" title="${dd}: ${money(g)}">${dd}</div>`; }
   }
-  return `${resumenMes(m,c)}<section class="panel">
+  return `${resumenMes(m,c)}<button class="anio-b" data-act="anio">${ic("historial")}<span><b>Tu año</b><small>Cuánto ahorraste, mejor mes y qué cambió</small></span>${ic("flecha")}</button><section class="panel">
     <div class="listhead"><h2>Mes a mes</h2></div>
     <div class="legend">${series.map(s=>`<span><i style="background:${s[2]}"></i>${s[1]}</span>`).join("")}</div>
     <div class="chart scroll"><svg viewBox="0 0 ${W} ${H}" style="min-width:${Math.min(W,last.length*96)}px" role="img" aria-label="Comparación de meses">${bars}</svg></div>
@@ -1487,10 +1745,10 @@ function vAjustes(){
   return `<section class="aj-g">
       <h2>Ajustes</h2>
       <p class="subtle" style="margin-bottom:8px">${esc(u.displayName||"Tu cuenta")}${u.email?`, ${esc(u.email)}`:""}</p>
-      <button class="aj-f" data-act="tema" aria-pressed="${osc}">${ic("luna")}<span>Modo oscuro<small>${document.documentElement.dataset.theme?"Lo elegiste tú":"Sigue a tu celular"}</small></span><i class="interruptor" aria-hidden="true"></i></button>
-      ${fila("apariencia","paleta","Colores",esc(pal.nombre))}
+      ${fila("apariencia","paleta","Colores y modo oscuro",junto(esc(pal.nombre), osc?"oscuro":"claro"))}
       ${fila("presupuesto","grafica","Presupuesto","Ahorro del mes, pagos y secciones")}
       ${fila("recordatorios","candado","Clave y recordatorios",junto(S.perfil.pin?"Clave activada":"Sin clave", "calendario", estaInstalada()?"":"instalar"))}
+      ${fila("compartir","personas","Compartir",enLibroAjeno()?`Estás en el libro de ${esc(S.libroNombre||"otra persona")}`:"Con tu pareja o tu familia")}
       ${fila("datos","copia","Tus datos","Copia, Excel, privacidad y sesión")}
       ${fila("ayudas","ayuda","Ayuda","Guía, preguntas y novedades")}
     </section>
@@ -1557,7 +1815,9 @@ function dlgApariencia(){
   const act=(window.paletaActual&&window.paletaActual())||"tinta", modo=temaActual()==="dark"?"oscuro":"claro";
   const P=window.PALETAS||{}, grupos=["Neutras","Cálidas","Frías","Vivas"];
   const tile=([id,p])=>{ const v=p[modo]; return `<button class="pal" data-act="paleta" data-v="${id}" aria-pressed="${id===act}" title="${esc(p.desc||"")}"><span class="pal-m" aria-hidden="true"><i style="background:${v["--bg"]}"></i><i style="background:${v["--accent"]}"></i><i style="background:${v["--support"]}"></i><i style="background:${v["--ingreso"]}"></i></span><b>${esc(p.nombre)}</b></button>`; };
-  return `<div class="paletas-g" role="group" aria-label="Paletas" data-un-control>${grupos.map(g=>{ const xs=Object.entries(P).filter(([,p])=>(p.grupo||"Cálidas")===g); return xs.length?`<p class="pal-gt">${g}</p><div class="paletas">${xs.map(tile).join("")}</div>`:""; }).join("")}</div>`;
+  const osc=temaActual()==="dark";
+  return `<button class="aj-f" data-act="tema" aria-pressed="${osc}">${ic("luna")}<span>Modo oscuro</span><i class="interruptor" aria-hidden="true"></i></button>
+    <div class="paletas-g" role="group" aria-label="Paletas" data-un-control>${grupos.map(g=>{ const xs=Object.entries(P).filter(([,p])=>(p.grupo||"Cálidas")===g); return xs.length?`<p class="pal-gt">${g}</p><div class="paletas">${xs.map(tile).join("")}</div>`:""; }).join("")}</div>`;
 }
 function dlgPresupuesto(){
   const m=M(), oc=ocultas();
@@ -1574,6 +1834,9 @@ function dlgRecordatorios(){
   return `${p?`<div class="clave-on">${ic("candado")}<div><b>Tu clave está activada</b><br><span class="subtle">${p.len} números${p.fecha?`, desde el ${fechaCorta(p.fecha)}`:""}</span></div></div>
     <div class="gbtns clave-acc"><button class="btn" data-act="claveCambiar">Cambiar clave</button><button class="btn ghost" data-act="claveQuitar" style="color:var(--bad)">Quitar clave</button></div>`
     :`<button class="aj-f" data-act="clave">${ic("candado")}<span>Poner clave<small>De 4 o 6 números, como la del celular</small></span></button>`}
+    ${NATIVA&&hayAvisos()?(()=>{ const a=leerAjusteAvisos(); return `<label class="aj-sw"><span>${ic("reloj")}<span><b>Avisos de pagos</b><small>El día antes y el mismo día de cada pago</small></span></span><input type="checkbox" id="avisosOn" ${a.activos?"checked":""}></label>
+      ${a.activos?`<div class="aj-horas"><label>Día antes, a las<select id="avisoAntes">${[17,18,19,20,21].map(h=>`<option value="${h}" ${a.antes===h?"selected":""}>${h-12} p. m.</option>`).join("")}</select></label><label>El mismo día, a las<select id="avisoDia">${[6,7,8,9,10].map(h=>`<option value="${h}" ${a.dia===h?"selected":""}>${h} a. m.</option>`).join("")}</select></label></div>`:""}`; })():""}
+    ${NATIVA&&p?`<label class="aj-sw"><span>${ic("candado")}<span><b>Abrir con huella o rostro</b><small>La clave sigue funcionando</small></span></span><input type="checkbox" id="huellaOn" ${huellaActiva()?"checked":""}></label>`:""}
     <button class="aj-f" data-act="cal">${ic("calendario")}<span>Pagos a mi calendario<small>Tu celular te avisa el día anterior</small></span></button>
     ${estaInstalada()?"":`<button class="aj-f" data-act="instalar">${ic("instalar")}<span>Instalar en mi celular<small>Ábrela con un toque, sin escribir el enlace</small></span></button>`}`;
 }
@@ -1584,7 +1847,7 @@ function dlgDatos(){
     <button class="aj-f" data-act="privacidad">${ic("privacidad")}<span>Aviso de privacidad</span></button>
     <button class="aj-f" data-act="logout">${ic("salir")}<span>Cerrar sesión<small>Borra tus datos de este dispositivo; siguen en tu cuenta</small></span></button>
     ${S.verBorrar
-      ? `<button class="aj-f peligro" data-act="delAll">${ic("borrar")}<span>${S.confirmAll?"Toca otra vez: se borra todo":"Borrar todos mis datos"}<small>Empiezas de cero; tu cuenta sigue. No se puede deshacer</small></span></button>
+      ? `${enLibroAjeno()?"":`<button class="aj-f peligro" data-act="delAll">${ic("borrar")}<span>${S.confirmAll?"Toca otra vez: se borra todo":"Borrar todos mis datos"}<small>Empiezas de cero; tu cuenta sigue. No se puede deshacer</small></span></button>`}
     <button class="aj-f peligro" data-act="delCuenta">${ic("borrar")}<span>${S.confirmCuenta?"Toca otra vez: confirma con Google":"Borrar mi cuenta"}<small>Borra tus datos y tu cuenta. No se puede deshacer</small></span></button>`
       : `<button class="aj-f peligro" data-act="verBorrar" aria-expanded="false">${ic("borrar")}<span>Borrar datos o cuenta<small>Empezar de cero o borrar tu cuenta</small></span></button>`}`;
 }
@@ -1639,9 +1902,9 @@ function renderModal(){
   const d=S.dlg, m=S.cur?M():null;
   const titulo={anotar:"Anotar",dedonde:"¿De dónde sale?",movs:m?`Movimientos de ${MESES[+m.mes.slice(5)-1]}`:"Movimientos",mes:"Elige el mes",apariencia:"Colores",presupuesto:"Presupuesto",
     recordatorios:"Clave y recordatorios",libra:"Libra",nuevaVersion:"Novedades",datos:"Tus datos",importar:"Importar datos",copias:"Copias de seguridad",ayudas:"Ayuda",instalar:"Instalar en el celular",novedades:"Novedades",clave:"Clave de acceso",
-    privAcepta:"Antes de seguir: tu privacidad",privacidad:"Aviso de privacidad",restaurar:"Restaurar una copia",calendario:"Agregar a mi calendario"}[k]||"";
+    privAcepta:"Antes de seguir: tu privacidad",anio:"Tu año",compartir:"Compartir",factura:"Escanear factura",privacidad:"Aviso de privacidad",restaurar:"Restaurar una copia",calendario:"Agregar a mi calendario"}[k]||"";
   const cuerpo={anotar:()=>dimelo(M()),dedonde:()=>{ const mm=M(); return deDondeSale(mm,calc(mm)); },movs:dlgMovs,mes:dlgMes,apariencia:dlgApariencia,presupuesto:dlgPresupuesto,recordatorios:dlgRecordatorios,libra:dlgLibra,nuevaVersion:dlgNuevaVersion,
-    datos:dlgDatos,importar:dlgImportar,copias:dlgCopias,ayudas:dlgAyudas,instalar:dlgInstalar,novedades:dlgNovedades,clave:dlgClave,privAcepta:dlgPrivAcepta,privacidad:()=>PRIVACIDAD_HTML,restaurar:dlgRestaurar,calendario:dlgCalendario}[k];
+    datos:dlgDatos,importar:dlgImportar,copias:dlgCopias,ayudas:dlgAyudas,instalar:dlgInstalar,novedades:dlgNovedades,clave:dlgClave,privAcepta:dlgPrivAcepta,anio:dlgAnio,compartir:dlgCompartir,factura:dlgFactura,privacidad:()=>PRIVACIDAD_HTML,restaurar:dlgRestaurar,calendario:dlgCalendario}[k];
   el.innerHTML = `<div class="modal ${quieto?"quieto":""}"><div class="sheet" role="dialog" aria-modal="true" aria-label="${titulo}">
     <div class="sheet-h"><h2>${titulo}</h2>${k==="privAcepta"?"":`<button class="icon-btn" data-act="helpClose" aria-label="Cerrar">${ic("cerrar")}</button>`}</div>
     <div class="sheet-b">${cuerpo?cuerpo(d):""}</div></div></div>`;
@@ -1684,8 +1947,22 @@ document.addEventListener("pr-instalable",()=>{ if(S.dlg && S.dlg.kind==="instal
 document.addEventListener("pr-instalada",()=>{ if(S.dlg && S.dlg.kind==="instalar"){ S.dlg=null; renderModal(); } if(S.user) render(); toast("Listo: ya tienes la app en tu celular."); });
 
 // ---------- Clave de acceso ----------
+// Huella o rostro (solo app nativa). Es un ajuste de este celular, no de la cuenta.
+const huellaActiva = () => { try{ return NATIVA && localStorage.getItem("pr:huella")==="1"; }catch(_){ return false; } };
+async function probarHuella(motivo){
+  const B=Nativo("BiometricAuthNative"); if(!B) return {ok:false, motivo:"Este celular no tiene huella disponible."};
+  try{ const c=await B.checkBiometry(); if(!c.isAvailable) return {ok:false, motivo:c.reason||"Este celular no tiene huella ni rostro registrados."};
+    await B.internalAuthenticate({reason:motivo, androidTitle:"Pecuniae Ratio", androidSubtitle:motivo, cancelTitle:"Usar mi clave", allowDeviceCredential:false, androidConfirmationRequired:false});
+    return {ok:true}; }catch(e){ return {ok:false, cancelado:true, motivo:(e&&e.message)||""}; }
+}
+async function activarHuella(){
+  const r=await probarHuella("Confirma para abrir con tu huella");
+  if(r.ok){ try{ localStorage.setItem("pr:huella","1"); }catch(_){} toast("Listo: la próxima vez se abre con tu huella o rostro."); return true; }
+  if(!r.cancelado) toast(r.motivo); return false;
+}
 function pedirClave(){
   const nombre=((S.user&&S.user.displayName)||"").split(" ")[0];
+  if(huellaActiva()) setTimeout(async()=>{ const r=await probarHuella("Abre tu presupuesto"); if(r.ok && tecladoAbierto && tecladoAbierto()){ cerrarTeclado(); limpiarFallos(); } }, 350);
   abrirTeclado({ titulo:"Ingresa tu clave", sub:nombre?`Hola, ${esc(nombre)}`:"", len:S.perfil.pin.len, logo:LOGO, olvide:true, contarFallos:true,
     alCompletar: async c => (await pinCorrecto(c,S.perfil.pin)) ? true : false,
     alOlvidar: olvideClave });
@@ -1939,6 +2216,32 @@ function eventosCalendario(){
     ev.push({id:"g"+g.id,titulo:g.cat==="Suscripciones"?`Cobro de ${g.nombre||"suscripción"}`:`Pagar ${g.nombre||"gasto"}`,fecha:f,dia:+f.slice(8,10),repite:true,intervalo:n,desc:`${money(+g.monto||0)} ${FREQ_TXT(g.frec)}.`,monto:+g.monto||0}); });
   return ev.sort((a,b)=>a.fecha.localeCompare(b.fecha));
 }
+// Para los avisos: lo que ya pagaste este mes pasa al mes siguiente
+function eventosParaAvisos(){
+  const k=thisMonth(), m=S.months[k]||{pagados:{}}, ev=eventosCalendario();
+  const pagado = e => { if(e.fecha.slice(0,7)!==k) return false;
+    if(e.id[0]==="g") return !!(m.pagados||{})[e.id.slice(1)];
+    if(e.id[0]==="t"||e.id[0]==="c") return S.perfil.pagos.some(p=>p.oblig===e.id.slice(1) && (p.fecha||"").slice(0,7)===k);
+    return false; };
+  return ev.map(e=>{ if(!pagado(e)) return e; if(!e.repite) return null; const [y,mm,d]=e.fecha.split("-").map(Number); const t=new Date(y,mm-1+(e.intervalo||1),1); const dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();
+    return {...e, fecha:`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(Math.min(d,dim))}`}; }).filter(Boolean);
+}
+// Widget de Android: se actualiza cuando cambian tus datos. Con clave, no muestra valores en la pantalla de inicio.
+let widgetTimer=null, widgetFirma="";
+function actualizarWidget(){
+  const W=Nativo("WidgetPR"); if(!W || !S.user || !S.perfil) return;
+  clearTimeout(widgetTimer); widgetTimer=setTimeout(()=>{ try{
+    const k=thisMonth(), m=S.months[k]; if(!m) return; const c=calc(m);
+    const pend=itemsPago(m,c).filter(o=>!o.pagado && o.tipo!=="cobro").sort((a,b)=>(a.d==null?99:a.d)-(b.d==null?99:b.d));
+    const queda=c.libre-c.gastado;
+    const d={ titulo:"Hoy puedes gastar", valor:money(c.quedaHoy), oculto:!!S.perfil.pin,
+      detalle: queda>=0 ? `Te quedan ${money(queda)} para ${c.rest} día${c.rest===1?"":"s"}` : `Te pasaste ${money(-queda)} este mes`,
+      pagos: pend.length ? `${pend.length} pago${pend.length===1?"":"s"} pendiente${pend.length===1?"":"s"}: ${pend[0].nombre}${pend[0].d===0?" hoy":pend[0].d===1?" mañana":pend[0].d<0?" (vencido)":""}` : "Sin pagos pendientes" };
+    const f=JSON.stringify(d); if(f===widgetFirma) return; widgetFirma=f; W.actualizar(d).catch(()=>{});
+  }catch(e){ console.error(e); } }, 1200);
+}
+let avisoTimer=null;
+function reprogramarAvisos(){ actualizarWidget(); if(!NATIVA || !hayAvisos()) return; clearTimeout(avisoTimer); avisoTimer=setTimeout(()=>{ try{ programarAvisos(eventosParaAvisos(), money); }catch(e){ console.error(e); } }, 2500); }
 const ymd = f => f.replace(/-/g,"");
 const diaSig = f => { const t=iso2t(f)+86400000; return new Date(t).toISOString().slice(0,10); };
 const rrule = e => e.repite ? `RRULE:FREQ=MONTHLY;${e.intervalo>1?`INTERVAL=${e.intervalo};`:""}${e.dia>=29?"BYMONTHDAY=-1":`BYMONTHDAY=${e.dia}`}${e.veces?`;COUNT=${e.veces}`:""}` : "";
@@ -2370,6 +2673,21 @@ async function accionesNuevas(act,b,e,m){
     case "estrategia": S.perfil.planDeudas={...(S.perfil.planDeudas||{}), estrategia:b.dataset.v==="bola"?"bola":"avalancha"}; S.pleg.plan=true; savePerfil(); render(); return true;
     case "verPlan": try{ localStorage.setItem("pr:vioPlan","1"); }catch(_){} S.dlg=null; S.help=null; renderModal(); S.pleg.plan=true; irATab(S.perfil.tarjetas.length||!S.perfil.creditos.length?"tarjetas":"creditos"); setTimeout(()=>{ const p=document.querySelector('[data-k="plan"]'); if(p) p.scrollIntoView({block:"start"}); },120); return true;
     case "verResumen": { const pk=b.dataset.v; S.perfil.resumenVisto=pk; savePerfil(); S.dlg=null; S.help=null; renderModal(); if(S.months[pk]) S.cur=pk; irATab("historial"); return true; }
+    case "fijoSi": { const d=volverFijo(b.dataset.k); if(!d){ toast("Ya no encuentro ese cobro."); render(); return true; } render(); toast(`${d.nombre} quedó como gasto fijo de ${money(d.monto)} el día ${d.dia}.`); return true; }
+    case "fijoNo": { S.perfil.noFijos=[...new Set([...(S.perfil.noFijos||[]), b.dataset.k])].slice(-200); savePerfil(); render(); toast("Listo, no te lo vuelvo a sugerir."); return true; }
+    case "facHoy": { const f=$("#facFile"); if(f){ f.value=""; f.click(); } return true; }
+    case "facAbrir": { const f=$("#facFile"); if(f){ f.value=""; f.click(); } return true; }
+    case "facGuardar": {
+      const monto=parseMoney($("#fac-monto").value); if(!monto){ $("#fac-monto").focus(); toast("Escribe el valor."); return true; }
+      let fecha=$("#fac-fecha").value||todayISO(); let m=S.months[fecha.slice(0,7)], nota="";
+      if(!m){ fecha=todayISO(); m=S.months[thisMonth()]; nota=" La fecha era de un mes que no tienes; la dejé hoy."; }
+      const desc=$("#fac-desc").value.trim(), cat=$("#fac-cat").value, medio=($("#fac-medio")||{}).value||"efectivo";
+      registrarMov(m,{fecha,tipo:"gasto",monto,desc,cat,medio,cuotas:1});
+      S.dlg=null; renderModal(); render(); toast(`Guardé ${money(monto)}${desc?" en "+desc:""}.${nota}`); return true;
+    }
+    case "compartir": case "codigoCrear": case "codigoCopiar": case "codigoUnir": case "libroAbrir": case "libroSalir": case "miembroQuitar": return accionCompartir(act,b);
+    case "anioVer": S.dlg={kind:"anio",v:b.dataset.v}; renderModal(); return true;
+    case "anio": S.help=null; S.dlg={kind:"anio",v:"12"}; renderModal(); return true;
     case "crearFondo": { const c0=calc(S.months[thisMonth()]||M()), v=Math.round(gastoMensual(c0)*3/10000)*10000; if(!v){ toast("Primero anota tus gastos fijos para calcularlo."); return true; }
       const id=uid(); S.perfil.metas.push({id,nombre:"Fondo de emergencia",tipo:"Fondo de emergencia",valor:v,porcentaje:100,fecha:idxKey(mIdx(thisMonth())+12),extra:0}); S.open.add("m:"+id); savePerfil(); S.dlg=null; renderModal();
       if(S.tab!=="metas") irATab("metas"); else render(); toast(`Creé tu fondo de emergencia: ${money(v)}, 3 meses de tus gastos. Elige qué ahorros suman.`); return true; }
@@ -2392,7 +2710,7 @@ async function accionesNuevas(act,b,e,m){
     case "subEditar": { const id=b.dataset.id; S.open.add("g:"+id); render(); setTimeout(()=>{ const el=document.querySelector(`[data-fold="g:${id}"]`); if(el) el.scrollIntoView({behavior:"smooth",block:"center"}); },60); return true; }
     case "vozFoco": S.tab="hoy"; S.dlg={kind:"anotar"}; render(); setTimeout(()=>{ const i=$("#vozTxt"); if(i) i.focus({preventScroll:true}); },60); return true;
     case "subVer": S.dlg=null; S.tab="gastos"; S.verSubs=true; render(); setTimeout(()=>{ const h=$(".susc-det"); if(h) h.scrollIntoView({behavior:"smooth",block:"start"}); },60); return true;
-    case "tema": cambiarTema(); try{ localStorage.setItem("pr:temaUsado","1"); }catch(_){} render(); return true;
+    case "tema": cambiarTema(); try{ localStorage.setItem("pr:temaUsado","1"); }catch(_){} render(); if(S.dlg&&S.dlg.kind==="apariencia") renderModal(); return true;
     case "estado": { const el=$("#status"), c=el?el.className:""; toast(c.includes("st-saving") ? "Estoy guardando tus cambios. El puntito queda quieto cuando termino." : c.includes("st-bad") ? estadoTxt : c.includes("st-warn") ? estadoTxt : "Todo guardado en tu cuenta. Cuando el puntito titila, estoy guardando.");
       try{ if(!localStorage.getItem("pr:bolita")){ localStorage.setItem("pr:bolita","1"); if(S.tab==="hoy" && $(".nov")) render(); } }catch(_){} return true; }
     case "instalar": S.menu=false; renderMenu(); S.help=null; S.dlg={kind:"instalar"}; renderModal(); return true;
@@ -2413,6 +2731,14 @@ async function accionesNuevas(act,b,e,m){
       if(!/\d$/.test(b.dataset.v) && i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } else { const ok=$('[data-act="vozOk"]'); if(ok) ok.focus({preventScroll:true}); } return true; }
     case "vozFecha": { const v=vozEstado(); v.abierto = v.abierto==="fecha"?"":"fecha"; vozPintar(); return true; }
     case "vozFechaOk": { const v=vozEstado(), f=($("#vozFechaIn")||{}).value; if(f && f.slice(0,7)===thisMonth() && f<=todayISO()) v.over.fecha=f; v.abierto=""; vozPintar(); return true; }
+    case "vozMoneda": { const v=vozEstado(); v.abierto = v.abierto==="moneda"?"":"moneda"; vozPintar(); return true; }
+    case "vozMonSel": { const v=vozEstado(), c=b.dataset.v; v.over.moneda=c; delete v.over.tasa; delete v.over.monto;
+      if(c!=="COP" && !v.over.montoOrig){ const r0=vozInterpretar(); v.over.montoOrig=r0.montoOrig||r0.monto||0; }
+      if(c==="COP"){ delete v.over.montoOrig; v.abierto=""; } vozPintar(); return true; }
+    case "vozMonOk": { const v=vozEstado(), r0=vozInterpretar();
+      const val=parseTasa(($("#vozMonVal")||{}).value), tasa=parseTasa(($("#vozMonTasa")||{}).value);
+      if(val>0) v.over.montoOrig=val; if(tasa>0){ v.over.tasa=tasa; guardarTasaManual(r0.moneda,tasa); }
+      delete v.over.monto; v.abierto=""; vozPintar(); return true; }
     case "vozCuotas": { const v=vozEstado(); v.abierto = v.abierto==="cuotas"?"":"cuotas"; vozPintar(); return true; }
     case "vozCuotasOk": { const v=vozEstado(), n=Math.round(parseNum(($("#vozCuotasIn")||{}).value)); if(n>=1&&n<=120) v.over.cuotas=n; v.abierto=""; vozPintar(); return true; }
     case "vozCat": { const v=vozEstado(); v.abierto = v.abierto==="cat"?"":"cat"; vozPintar(); return true; }
@@ -2429,7 +2755,7 @@ async function accionesNuevas(act,b,e,m){
       S.voz={texto:"",over:{},prev:{},abierto:"",modo:S.voz.modo||"gasto"};
       if(S.dlg && S.dlg.kind==="anotar") S.dlg=null;
       if(!S.perfil.vozUsada){ S.perfil.vozUsada=todayISO(); savePerfil(); }
-      registrarMov(m,{fecha,tipo:r.tipo,monto:r.monto,desc:r.desc,cat:r.cat,medio:r.medio,cuotas:r.cuotas}); return true; }
+      registrarMov(m,{fecha,tipo:r.tipo,monto:r.monto,desc:r.desc,cat:r.cat,medio:r.medio,cuotas:r.cuotas,orig:r.moneda?{moneda:r.moneda,valor:r.montoOrig,tasa:r.tasa}:null}); return true; }
     case "novOk": S.perfil.novedades=NOVEDADES_ID; savePerfil(); S.dlg=null; { const el=$(".nov"); if(el){ el.classList.add("nov-sale"); setTimeout(render,230); } else render(); } toast("Puedes volver a verlas en Ajustes, Ayuda."); return true;
     case "novDeDonde": try{ localStorage.setItem("pr:vioDeDonde","1"); }catch(_){} S.tab="hoy"; S.dlg={kind:"dedonde"}; render(); return true;
     case "ocultarTab": ocultarTab(b.dataset.v); return true;
@@ -2555,6 +2881,7 @@ document.addEventListener("click",async e=>{
     await borrarCuenta(); return;
   }
   if(act==="delAll"){
+    if(enLibroAjeno()) return;
     if(!S.confirmAll){ S.confirmAll=true; renderModal(); return; }
     for(const k of [...Object.keys(S.months),"perfil"]){ clearTimeout(pending.get(k)); pending.delete(k); try{ await deleteDoc(monthDoc(k)); }catch(err){ console.error(err); } }
     const k=thisMonth(); S.months={[k]:blankMonth(k)}; S.perfil=blankPerfil(); S.perfil.privacidad={acepto:true,fecha:todayISO(),version:1,como:"borrado"}; S.cur=k; S.dlg=null; S.confirmAll=false; save(k); savePerfil(); S.tab="hoy"; render(); toast("Borraste todos tus datos."); return;
@@ -2658,11 +2985,16 @@ document.addEventListener("click",async e=>{
   }
   if(act==="export"){ exportCSV(); return; }
 });
-document.addEventListener("change",e=>{
+document.addEventListener("change",async e=>{
   if(!S.user) return;
   if(S.guia && e.target.id==="gPaso"){ const n=Math.max(1,Math.min(PASOS.length-2,+e.target.value||1)), g=S.guia; gSync(); g.paso=n; g.done=false; g.tmp={}; g.form=autoForm(PASOS[n]); if(g.form) g.tmp=gDefaults(g.form); marcarPaso(n); render(); window.scrollTo({top:0}); return; }
   if(S.guia && e.target.id && e.target.id.startsWith("g-")){ gSync(); scheduleRender(); return; }
   if(e.target.id==="monthSel"){ S.cur=e.target.value; S.confirmDel=false; render(); return; }
+  if(e.target.id==="avisosOn"){ const a=leerAjusteAvisos(); if(e.target.checked){ const ok=await pedirPermisoAvisos(); if(!ok){ e.target.checked=false; toast("Sin permiso de notificaciones no puedo avisarte. Actívalo en los ajustes del celular."); return; } }
+    a.activos=e.target.checked; guardarAjusteAvisos(a); renderModal(); clearTimeout(avisoTimer); const r=await programarAvisos(eventosParaAvisos(), money); toast(a.activos?(r.n?`Listo: ${r.n} avisos programados.`:"Listo. Cuando tengas pagos con fecha, te aviso."):"Avisos apagados."); return; }
+  if(e.target.id==="avisoAntes"||e.target.id==="avisoDia"){ const a=leerAjusteAvisos(); a[e.target.id==="avisoAntes"?"antes":"dia"]=+e.target.value; guardarAjusteAvisos(a); await programarAvisos(eventosParaAvisos(), money); toast("Hora de los avisos cambiada."); return; }
+  if(e.target.id==="huellaOn"){ if(e.target.checked){ const ok=await activarHuella(); e.target.checked=ok; } else { try{ localStorage.removeItem("pr:huella"); }catch(_){} toast("Ya no se abre con huella."); } return; }
+  if(e.target.id==="facFile"){ const f=e.target.files&&e.target.files[0]; if(f) leerFacturaUI(f); return; }
   if(e.target.id==="impFile"){ const f=e.target.files&&e.target.files[0]; if(f) prepararImportacion(f); return; }
   if(e.target.dataset && e.target.dataset.imp && S.imp){ S.imp.sel[e.target.dataset.imp]=e.target.checked; return; }
   if(e.target.id && /-medio$/.test(e.target.id)){ const w=$("#"+e.target.id.replace(/-medio$/,"-cuotasWrap")); if(w) w.hidden = e.target.value==="efectivo"; return; }
@@ -2802,8 +3134,20 @@ function colorBarraNativa(){
 if(NATIVA){
   document.documentElement.classList.add("nativa");
   const AppN=Nativo("App");
+  const abrirAccion = url => { const a=String(url||"").replace(/^pecuniaeratio:\/\//,"").replace(/\/$/,""); if(!S.user||!S.perfil||!a) return false;
+    S.help=null; if(S.tab!=="hoy") irATab("hoy");
+    if(a==="anotar" && S.cur===thisMonth()){ S.dlg={kind:"anotar"}; renderModal(); }
+    else { S.dlg=null; renderModal(); if(a==="pagos") setTimeout(()=>{ const p=$(".pagos"); if(p) p.scrollIntoView({block:"start",behavior:"smooth"}); },250); }
+    return true; };
+  window.__accionPendiente=null;
+  if(AppN && AppN.addListener) AppN.addListener("appUrlOpen", ev=>{ if(!abrirAccion(ev&&ev.url)) window.__accionPendiente=ev&&ev.url; });
+  if(AppN && AppN.getLaunchUrl) AppN.getLaunchUrl().then(r=>{ if(r&&r.url) window.__accionPendiente=r.url; }).catch(()=>{});
+  window.__abrirAccion=abrirAccion;
+  const LN=Nativo("LocalNotifications");
+  if(LN && LN.addListener) LN.addListener("localNotificationActionPerformed", ()=>{ if(!S.user||!S.perfil) return; S.dlg=null; S.help=null; renderModal(); if(S.tab!=="hoy") irATab("hoy"); setTimeout(()=>{ const p=$(".pagos"); if(p) p.scrollIntoView({block:"start",behavior:"smooth"}); },250); });
   if(AppN) AppN.addListener("backButton", ()=>{
     if(tecladoAbierto && tecladoAbierto()) return;
+    if(cerrarControl()) return;
     if(S.dlg || S.help || $("#modal .sheet")){ S.dlg=null; S.help=null; renderModal(); return; }
     if(S.tab!=="hoy"){ irATab("hoy"); return; }
     AppN.minimizeApp ? AppN.minimizeApp().catch(()=>AppN.exitApp()) : AppN.exitApp();
@@ -2839,9 +3183,12 @@ function avisoActualizar(){
   d.querySelector("#updBtn").addEventListener("click",()=>{ try{ flushAll(); }catch(_){} location.reload(); });
 }
 // ---------- ¡Nueva versión! (una vez por versión, en cada dispositivo) ----------
-const NUEVO = {v:"v34", items:[
-  {i:"restaurar", t:"Lee el PDF de tus créditos", d:"En Créditos, «Desde el PDF»: Sistecrédito, Addi, bancos."},
-  {i:"check", t:"Revisas antes de guardar", d:"Te muestro cuotas, tasa y cuánto pagas en total."}]};
+const NUEVO = {v:"v39", items:[
+  {i:"escanear", t:"Escanea tus facturas", d:"En Anotar: foto, imagen o PDF. Leo el valor, la fecha y dónde compraste."},
+  {i:"personas", t:"Comparte con tu familia", d:"En Ajustes, Compartir: tu pareja anota en el mismo libro desde su celular."},
+  {i:"historial", t:"Tu año", d:"En Cuentas, Meses: cuánto ahorraste, tu mejor mes y qué cambió."},
+  {i:"repetir", t:"Suscripciones solas", d:"Te aviso si algo se cobra cada mes y lo vuelvo fijo con un toque."},
+  {i:"moneda", t:"Otras monedas", d:"«uber 20 dólares» se pasa a pesos con la tasa del día."}]};
 function revisarVersionNueva(){
   let vista=null, viejo=false; try{ vista=localStorage.getItem("pr:versionVista"); viejo=!!vista || Object.keys(localStorage).some(k=>k.startsWith("pr:copias:")); }catch(_){ return; }
   const num=v=>+(String(v||"v0").replace(/\D/g,"")||0);

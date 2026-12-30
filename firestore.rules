@@ -1,18 +1,69 @@
 rules_version = '2';
+// Pecuniae Ratio — reglas de seguridad (v39: libros compartidos)
+// Cada persona ve solo su libro, o el de alguien que la invitó con un código de un solo uso.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Cada persona solo puede leer y escribir SUS propios datos:
-    // users/{su id}/meses/{AAAA-MM}  y  users/{su id}/perfil/deudas
+
+    function esDueno(u) { return request.auth != null && request.auth.uid == u; }
+    function esMiembro(u) { return request.auth != null && exists(/databases/$(database)/documents/users/$(u)/miembros/$(request.auth.uid)); }
+    function puede(u) { return esDueno(u) || esMiembro(u); }
+    function tamanoOk() { return request.resource.data.size() < 400; }
+
+    // Meses del libro: dueño y miembros leen y escriben; solo el dueño borra
     match /users/{userId}/meses/{mes} {
-      allow read, delete: if request.auth != null && request.auth.uid == userId;
-      allow create, update: if request.auth != null && request.auth.uid == userId
-                            && mes.matches('^[0-9]{4}-[0-9]{2}$');
+      allow read: if puede(userId);
+      allow create, update: if puede(userId) && mes.matches('^[0-9]{4}-[0-9]{2}$') && tamanoOk();
+      allow delete: if esDueno(userId);
     }
+    // Deudas, ahorros y metas del libro (un solo documento)
     match /users/{userId}/perfil/{docId} {
-      allow read, delete: if request.auth != null && request.auth.uid == userId;
-      allow create, update: if request.auth != null && request.auth.uid == userId && docId == 'deudas';
+      allow read: if puede(userId);
+      allow create, update: if puede(userId) && docId == 'deudas' && tamanoOk();
+      allow delete: if esDueno(userId);
     }
-    // Todo lo demás está cerrado.
+    // Lo privado del dueño (la clave de la app): nadie más lo ve, ni los miembros
+    match /users/{userId}/privado/{docId} {
+      allow read, write: if esDueno(userId) && docId == 'clave';
+    }
+    // Miembros del libro
+    match /users/{userId}/miembros/{miembroId} {
+      allow read: if puede(userId);
+      // Entrar: solo uno mismo, con un código válido del dueño, sin usar y sin vencer,
+      // y en la misma operación el código queda marcado como usado.
+      allow create: if esDueno(miembroId) && !esDueno(userId)
+        && request.resource.data.keys().hasOnly(['codigo','nombre','correo','desde'])
+        && request.resource.data.codigo is string
+        && get(/databases/$(database)/documents/invitaciones/$(request.resource.data.codigo)).data.dueno == userId
+        && get(/databases/$(database)/documents/invitaciones/$(request.resource.data.codigo)).data.usada == false
+        && get(/databases/$(database)/documents/invitaciones/$(request.resource.data.codigo)).data.vence > request.time.toMillis()
+        && getAfter(/databases/$(database)/documents/invitaciones/$(request.resource.data.codigo)).data.usadaPor == miembroId;
+      // Salir: la persona misma; quitar: el dueño
+      allow delete: if esDueno(userId) || esDueno(miembroId);
+      allow update: if false;
+    }
+    // Los libros a los que entré (lista personal)
+    match /users/{userId}/libros/{duenoId} {
+      allow read, write: if esDueno(userId);
+    }
+    // Códigos de invitación: se leen sabiendo el código; no se pueden listar
+    match /invitaciones/{codigo} {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow create: if request.auth != null && codigo.matches('^[A-Z2-9]{10}$')
+        && request.resource.data.keys().hasOnly(['dueno','nombre','vence','usada'])
+        && request.resource.data.dueno == request.auth.uid
+        && request.resource.data.usada == false
+        && request.resource.data.vence is int
+        && request.resource.data.vence <= request.time.toMillis() + 90000000
+        && request.resource.data.vence > request.time.toMillis();
+      // Usarla: solo una vez, quien la usa se anota y en la misma operación crea su membresía
+      allow update: if request.auth != null && resource.data.usada == false && resource.data.vence > request.time.toMillis()
+        && resource.data.dueno != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usada','usadaPor'])
+        && request.resource.data.usada == true && request.resource.data.usadaPor == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/users/$(resource.data.dueno)/miembros/$(request.auth.uid));
+      allow delete: if request.auth != null && resource.data.dueno == request.auth.uid;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

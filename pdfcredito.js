@@ -109,3 +109,13 @@ export function reconocerCredito(texto) {
   };
 }
 const titulo = s => String(s || "").trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\s(De|Del|Y)\s/g, w => w.toLowerCase()).replace(/^./, c => c.toUpperCase());
+
+// Dibuja la primera página de un PDF en un lienzo (para buscar el código QR de una factura electrónica)
+export async function paginaPDF(buf, escala = 2.2) {
+  if (!pdfjs) { await textoPDF(buf.slice ? buf.slice(0) : buf).catch(() => {}); }
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+  const pg = await doc.getPage(1), vp = pg.getViewport({ scale: escala });
+  const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  await pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+  return c;
+}
